@@ -855,6 +855,51 @@
   };
   const AUTH_STORAGE_KEYS = CLIENT_CONFIG.storageKeys;
   const TRAINING_FILL_ACCESS_STORAGE_KEY = AUTH_STORAGE_KEYS.trainingFillAccess;
+
+  // Поля формы — только кандидат на вход. Рабочие операции используют
+  // исключительно данные отдельной, успешно подтверждённой сессии.
+  let currentAuthSession = null;
+  let authRequestSequence = 0;
+
+  function getCurrentAuthCredentials() {
+    if (!currentAuthSession || !currentAuthSession.identity) throw new Error('Сначала необходимо выполнить вход.');
+    const identity = currentAuthSession.identity;
+    return {
+      login: identity.fio,
+      password: identity.birthDate,
+      snils: formatSnilsInput(identity.snils || ''),
+      sessionToken: currentAuthSession.sessionToken,
+      generation: currentAuthSession.generation,
+      logSessionId: LOG_SESSION_ID
+    };
+  }
+
+  function isCurrentAuthSnapshotActive(snapshot) {
+    return Boolean(snapshot && currentAuthSession
+      && snapshot.sessionToken === currentAuthSession.sessionToken
+      && snapshot.generation === currentAuthSession.generation);
+  }
+
+  function getSavedAuthIdentity() {
+    return {
+      fio: String(localStorage.getItem(AUTH_STORAGE_KEYS.savedLogin) || '').trim(),
+      birthDate: toServerDate(localStorage.getItem(AUTH_STORAGE_KEYS.savedDate) || '')
+    };
+  }
+
+  function candidateMatchesIdentity(identity) {
+    if (!identity) return false;
+    return normalizeAthleteSearchValue(dom.login.value) === normalizeAthleteSearchValue(identity.fio)
+      && toServerDate(formatDateInput(dom.password.value, { finalizeYear: true })) === toServerDate(identity.birthDate)
+      && String(dom.snils.value || '').replace(/\D/g, '') === String(identity.snils || '').replace(/\D/g, '');
+  }
+
+  function candidateMatchesSnapshot(snapshot) {
+    if (!snapshot) return false;
+    return normalizeAthleteSearchValue(dom.login.value) === normalizeAthleteSearchValue(snapshot.login)
+      && toServerDate(formatDateInput(dom.password.value, { finalizeYear: true })) === snapshot.password
+      && String(dom.snils.value || '').replace(/\D/g, '') === String(snapshot.snils || '').replace(/\D/g, '');
+  }
   // Идентификатор текущей пары «ФИО + дата рождения» в журнале.
   // При переходе к другому пользователю создаётся новый идентификатор.
   function createLogSessionId() {
@@ -933,7 +978,9 @@
   }
 
   function getDocumentDraftKey() {
-    return [dom.login.value.trim(), dom.password.value.trim(), dom.snils.value.trim()].join('\u001f');
+    if (!currentAuthSession || !currentAuthSession.identity) return '';
+    const identity = currentAuthSession.identity;
+    return [identity.fio, identity.birthDate, formatSnilsInput(identity.snils || '')].join('\u001f');
   }
 
   function readDocumentDrafts() {
@@ -1161,14 +1208,30 @@
   }
 
   function updateCurrentIdentityAfterSave(columnName, value) {
-    if (columnName === CLIENT_CONFIG.authFields.login) {
-      dom.login.value = value;
-    } else if (columnName === CLIENT_CONFIG.authFields.password) {
-      dom.password.value = value;
-    } else if (columnName === CLIENT_CONFIG.authFields.snils) {
-      dom.snils.value = formatSnilsInput(value);
+    if (!currentAuthSession || !currentAuthSession.identity) return false;
+    const identity = currentAuthSession.identity;
+    const candidateWasCurrentUser = candidateMatchesIdentity(identity);
+
+    if (columnName === CLIENT_CONFIG.authFields.login) identity.fio = String(value || '').trim();
+    else if (columnName === CLIENT_CONFIG.authFields.password) identity.birthDate = toServerDate(value) || String(value || '').trim();
+    else if (columnName === CLIENT_CONFIG.authFields.snils) identity.snils = String(value || '').replace(/\D/g, '');
+
+    currentAuthSession.generation += 1;
+    saveAuthInputs(identity.fio, identity.birthDate, formatSnilsInput(identity.snils || ''));
+
+    const nextIdentityKey = getLogIdentityKey(identity.fio, identity.birthDate);
+    LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
+    const permissionRecord = { identityKey: nextIdentityKey, allowed: currentAuthSession.canFillTraining === true };
+    try { localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify(permissionRecord)); } catch (_error) {}
+    setAttendanceEntryPanelVisible(permissionRecord.allowed);
+
+    // Поля обновляются только если они всё ещё показывали текущего пользователя.
+    if (candidateWasCurrentUser) {
+      if (columnName === CLIENT_CONFIG.authFields.login) dom.login.value = identity.fio;
+      if (columnName === CLIENT_CONFIG.authFields.password) dom.password.value = formatDateInput(identity.birthDate);
+      if (columnName === CLIENT_CONFIG.authFields.snils) dom.snils.value = formatSnilsInput(identity.snils || '');
     }
-    saveAuthInputs(dom.login.value.trim(), dom.password.value.trim(), dom.snils.value.trim());
+    return true;
   }
 
   function filterSuggestions(query, options) {
@@ -1219,217 +1282,14 @@
   /*************************************************
    * ДОКУМЕНТЫ: РАБОТА С ДАТОЙ И АВТОРИЗАЦИЯ
    *************************************************/
-  const authState = {
-    awaitingSnils: false,
-    login: '',
-    password: '',
-    adminFio: ''
-  };
-  let authLoadingTimer = null;
-  let authLoadingBaseText = '';
-
-  function startAuthLoading(baseText) {
-    stopAuthLoading();
-    authLoadingBaseText = baseText;
-    let dots = 0;
-    dom.loading.innerText = authLoadingBaseText;
-    authLoadingTimer = setInterval(() => {
-      dots = (dots + 1) % 4;
-      dom.loading.innerText = `${authLoadingBaseText}${'.'.repeat(dots)}`;
-    }, UI_TIMINGS.authLoadingAnimationMs);
-  }
-
-  function stopAuthLoading() {
-    if (authLoadingTimer) {
-      clearInterval(authLoadingTimer);
-      authLoadingTimer = null;
-    }
-    dom.loading.innerText = '';
-  }
-
-  function formatSnilsInput(value) {
-    const digits = (value || '').replace(/\D/g, '').slice(0, 11);
-    if (digits.length <= 3) return digits;
-    if (digits.length <= 6) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
-    if (digits.length <= 9) return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
-    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6, 9)}-${digits.slice(9)}`;
-  }
-
-
-  function normalizeAthleteSearchValue(value) {
-    return String(value || '').trim().toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').replace(/\s+/g, ' ');
-  }
-
-  function readDocumentAthletes() {
-    try {
-      const raw = localStorage.getItem(AUTH_STORAGE_KEYS.documentAthletes);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter(item => item && typeof item.fio === 'string' && typeof item.birthDate === 'string')
-        .map(item => ({
-          fio: item.fio.trim(),
-          birthDate: toServerDate(item.birthDate) || item.birthDate.trim(),
-          snils: formatSnilsInput(item.snils || ''),
-          adminFio: String(item.adminFio || '').trim()
-        }))
-        .filter(item => item.fio && item.birthDate);
-    } catch (_error) {
-      return [];
-    }
-  }
-
-  function saveConfirmedDocumentAthlete(identity, adminFio = '') {
-    if (!identity || typeof identity !== 'object') return;
-    const fio = String(identity.fio || '').trim();
-    const birthDate = toServerDate(String(identity.birthDate || ''));
-    if (!fio || !birthDate) return;
-
-    const record = {
-      fio,
-      birthDate,
-      snils: formatSnilsInput(identity.snils || ''),
-      adminFio: String(adminFio || identity.adminFio || '').trim()
-    };
-    const recordKey = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
-    const records = readDocumentAthletes().filter(item =>
-      normalizeAthleteSearchValue(item.fio) + '|' + item.birthDate !== recordKey
-    );
-    records.push(record);
-    try {
-      localStorage.setItem(AUTH_STORAGE_KEYS.documentAthletes, JSON.stringify(records));
-    } catch (error) {
-      console.warn('Не удалось сохранить локальный список спортсменов:', error);
-    }
-  }
-
-
-  function replaceDocumentAthleteDirectory(records, adminFio = '') {
-    if (!Array.isArray(records)) return false;
-
-    const uniqueRecords = new Map();
-    records.forEach(item => {
-      if (!item || typeof item.fio !== 'string' || typeof item.birthDate !== 'string') return;
-      const fio = item.fio.trim();
-      const birthDate = toServerDate(item.birthDate) || item.birthDate.trim();
-      if (!fio || !birthDate) return;
-
-      const record = {
-        fio,
-        birthDate,
-        snils: formatSnilsInput(item.snils || ''),
-        adminFio: String(adminFio || '').trim()
-      };
-      const key = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
-      uniqueRecords.set(key, record);
-    });
-
-    try {
-      localStorage.setItem(
-        AUTH_STORAGE_KEYS.documentAthletes,
-        JSON.stringify([...uniqueRecords.values()])
-      );
-      return true;
-    } catch (error) {
-      console.warn('Не удалось обновить локальный справочник спортсменов:', error);
-      return false;
-    }
-  }
-
-  function updateDocumentAthleteStoreFromAuthResponse(response, selectedAdminFio = '') {
-    if (response && Array.isArray(response.athleteDirectory)) {
-      // ФИО администратора берётся из подтверждённой сервером строки авторизации.
-      const adminFio = response.authIdentity && response.authIdentity.fio
-        ? response.authIdentity.fio
-        : '';
-      replaceDocumentAthleteDirectory(response.athleteDirectory, adminFio);
-      return;
-    }
-    saveConfirmedDocumentAthlete(response && response.authIdentity, selectedAdminFio);
-  }
-
-  let athleteSuggestionRecords = [];
-  let athleteSuggestionActiveIndex = -1;
-  // Невидимая метка источника записи, выбранной из локального справочника.
-  let selectedAthleteAdminFio = '';
-
-  function hideDocumentAthleteSuggestions() {
-    athleteSuggestionRecords = [];
-    athleteSuggestionActiveIndex = -1;
-    dom.loginSuggestions.innerHTML = '';
-    dom.loginSuggestions.hidden = true;
-    dom.login.setAttribute('aria-expanded', 'false');
-  }
-
-  function renderDocumentAthleteSuggestions() {
-    const query = normalizeAthleteSearchValue(dom.login.value);
-    if (query.length < 2) {
-      hideDocumentAthleteSuggestions();
-      return;
-    }
-    athleteSuggestionRecords = readDocumentAthletes()
-      .filter(item => normalizeAthleteSearchValue(item.fio).includes(query))
-      .slice(0, 10);
-    if (!athleteSuggestionRecords.length) {
-      hideDocumentAthleteSuggestions();
-      return;
-    }
-
-    athleteSuggestionActiveIndex = -1;
-    dom.loginSuggestions.innerHTML = athleteSuggestionRecords.map((item, index) =>
-      '<div class="auth-athlete-suggestion" role="option" aria-selected="false" data-athlete-index="' + index + '">' +
-        '<span class="auth-athlete-suggestion-name">' + escapeHtml(item.fio) + '</span>' +
-        '<span class="auth-athlete-suggestion-date">' + escapeHtml(item.birthDate) + '</span>' +
-      '</div>'
-    ).join('');
-    dom.loginSuggestions.hidden = false;
-    dom.login.setAttribute('aria-expanded', 'true');
-  }
-
-  function setActiveAthleteSuggestion(index) {
-    const options = [...dom.loginSuggestions.querySelectorAll('[data-athlete-index]')];
-    if (!options.length) return;
-    athleteSuggestionActiveIndex = Math.max(0, Math.min(index, options.length - 1));
-    options.forEach((option, optionIndex) => {
-      const active = optionIndex === athleteSuggestionActiveIndex;
-      option.classList.toggle('active', active);
-      option.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
-    options[athleteSuggestionActiveIndex].scrollIntoView({ block: 'nearest' });
-  }
-
-  function selectDocumentAthlete(index) {
-    const athlete = athleteSuggestionRecords[index];
-    if (!athlete) return;
-    dom.login.value = athlete.fio;
-    dom.password.value = formatDateInput(athlete.birthDate, { finalizeYear: true });
-    dom.snils.value = formatSnilsInput(athlete.snils);
-    clearSavedAuthentication();
-    clearTrainingFillAccessCache();
-    hideDocumentAthleteSuggestions();
-    hideSnilsStep();
-    selectedAthleteAdminFio = String(athlete.adminFio || '').trim();
-    dom.error.textContent = '';
-    dom.password.focus();
-  }
-
-  function hideSnilsStep() {
-    authState.awaitingSnils = false;
-    authState.login = '';
-    authState.password = '';
-    authState.adminFio = '';
-    dom.snilsWrap.style.display = 'none';
-  }
-
-  function startSnilsStep(login, password, adminFio = '') {
-    authState.awaitingSnils = true;
-    authState.login = login;
-    authState.password = password;
-    authState.adminFio = String(adminFio || '').trim();
-
+  function showSnilsStep() {
     dom.snilsWrap.style.display = 'block';
     dom.snils.focus();
     stopAuthLoading();
+  }
+
+  function hideSnilsStep() {
+    dom.snilsWrap.style.display = 'none';
   }
 
   function saveAuthInputs(loginVal, dateVal, snilsVal) {
@@ -1617,53 +1477,40 @@
 
   async function loginDocs(options = {}) {
     const automatic = options.automatic === true;
-    if (authState.awaitingSnils) {
-      await verifySnilsDocs();
-      return;
-    }
-
     dom.error.textContent = '';
     stopAuthLoading();
 
+    // Фиксируем значения только для текущего запроса. Для следующей попытки
+    // ФИО, дата и СНИЛС каждый раз считываются заново из полей.
     const loginVal = dom.login.value.trim();
-    const adminFio = selectedAthleteAdminFio;
     const dateInput = dom.password;
     dateInput.value = formatDateInput(dateInput.value, { finalizeYear: true });
     const passwordForServer = toServerDate(dateInput.value);
     const snilsFormatted = formatSnilsInput(dom.snils.value);
     dom.snils.value = snilsFormatted;
+    const adminFio = selectedAthleteAdminFio;
+    const snilsVisible = dom.snilsWrap.style.display !== 'none';
 
     if (!loginVal || !passwordForServer) {
       if (!automatic) setErrorMessage('Введите ФИО и дату рождения в формате ДД.ММ.ГГГГ.');
       return;
     }
 
-    if (!automatic) {
-      clearSavedAuthentication();
-      clearTrainingFillAccessCache();
-    }
+    const requestId = ++authRequestSequence;
+    const attemptSessionId = createLogSessionId();
+    const candidate = { login: loginVal, password: passwordForServer, snils: snilsFormatted, snilsVisible };
 
-    const newLogSession = startNewLogSessionForIdentity(loginVal, passwordForServer);
-    const sessionId = LOG_SESSION_ID;
     const clientInfo = await getClientInfo();
-    clientInfo.snilsVisible = !automatic && dom.snilsWrap.style.display !== 'none';
-
-    if (newLogSession) {
-      await initialPageOpenPromise;
-      await logPageOpenClient({
-        login: loginVal,
-        password: passwordForServer,
-        snils: snilsFormatted,
-        clientInfo
-      }, sessionId, false);
-    }
-
+    if (requestId !== authRequestSequence) return;
+    clientInfo.snilsVisible = candidate.snilsVisible;
     if (!automatic) startAuthLoading('Аутентификация');
 
     google.script.run
       .withSuccessHandler(response => {
+        if (requestId !== authRequestSequence) return;
+
         if (response && response.error) {
-          if (automatic) {
+          if (automatic && !currentAuthSession) {
             clearTrainingFillAccessCache();
             localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
           }
@@ -1673,98 +1520,79 @@
         }
 
         if (response && response.requiresSnils) {
-          if (automatic) {
+          if (automatic && !currentAuthSession) {
             clearTrainingFillAccessCache();
             localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
             switchTab('docs');
           }
-          startSnilsStep(loginVal, passwordForServer, adminFio);
-          setErrorMessage(response.snilsError === 'invalid'
-            ? 'Неверный СНИЛС.'
-            : 'Для входа введите СНИЛС.');
+          showSnilsStep();
+          setErrorMessage(response.snilsError === 'invalid' ? 'Неверный СНИЛС.' : 'Для входа введите СНИЛС.');
           return;
         }
 
-        updateDocumentAthleteStoreFromAuthResponse(response, adminFio);
-        saveAuthInputs(
-          response && response.authIdentity && response.authIdentity.fio || loginVal,
-          response && response.authIdentity && response.authIdentity.birthDate || dateInput.value,
-          snilsFormatted
-        );
+        const authIdentity = response && response.authIdentity;
+        if (!authIdentity || !String(authIdentity.fio || '').trim() || !toServerDate(authIdentity.birthDate)) {
+          setErrorMessage('Сервер не вернул подтверждённые данные пользователя.', 'error');
+          stopAuthLoading();
+          return;
+        }
+
+        updateDocumentAthleteStoreFromAuthResponse(response, selectedAthleteAdminFio);
+        const identity = {
+          fio: String(authIdentity.fio).trim(),
+          birthDate: toServerDate(authIdentity.birthDate),
+          snils: String(authIdentity.snils || snilsFormatted || '').replace(/\D/g, '')
+        };
+        const nextIdentityKey = getLogIdentityKey(identity.fio, identity.birthDate);
+        const previousIdentityKey = currentAuthSession
+          ? getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate)
+          : LOG_SESSION_IDENTITY_KEY;
+
+        currentAuthSession = {
+          identity,
+          sourceRowIndex: response.sourceRowIndex || null,
+          canFillTraining: response.canFillTraining === true,
+          sessionToken: createLogSessionId(),
+          generation: 0
+        };
+
+        // Журнал текущей сессии меняется только после успешного входа.
+        // Каждая незавершённая/неудачная попытка имеет отдельный идентификатор.
+        if (!previousIdentityKey || previousIdentityKey !== nextIdentityKey) {
+          LOG_SESSION_ID = attemptSessionId;
+          LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
+        }
+
+        saveAuthInputs(identity.fio, identity.birthDate, formatSnilsInput(identity.snils));
+        localStorage.setItem(AUTH_STORAGE_KEYS.isLoggedIn, '1');
         updateTrainingFillAccessFromAuth(response);
+
+        // Не перезаписываем реквизиты кандидата, если во время запроса пользователь
+        // уже начал вводить другие значения.
+        if (candidateMatchesSnapshot(candidate)) {
+          dom.login.value = identity.fio;
+          dom.password.value = formatDateInput(identity.birthDate);
+          dom.snils.value = formatSnilsInput(identity.snils);
+        }
+
         if (response && response.athleteDirectoryLoadFailed) {
           setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
+        } else {
+          dom.error.textContent = '';
         }
-        localStorage.setItem(AUTH_STORAGE_KEYS.isLoggedIn, '1');
         hideSnilsStep();
-        showDocsResult(response);
+        stopAuthLoading();
+        showDocsResult(response, currentAuthSession.sessionToken);
       })
       .withFailureHandler(error => {
-        if (automatic) {
+        if (requestId !== authRequestSequence) return;
+        if (automatic && !currentAuthSession) {
           clearTrainingFillAccessCache();
           localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
         }
         handleDocsRequestFailure(error);
       })
-      .checkLogin(loginVal, passwordForServer, clientInfo, snilsFormatted, sessionId, adminFio);
-  }
-
-  async function verifySnilsDocs() {
-    dom.error.textContent = '';
-
-    const snilsFormatted = formatSnilsInput(dom.snils.value);
-    dom.snils.value = snilsFormatted;
-    const loginVal = authState.login || dom.login.value.trim();
-    const passwordForServer = authState.password
-      || toServerDate(formatDateInput(dom.password.value, { finalizeYear: true }));
-    const adminFio = authState.adminFio || selectedAthleteAdminFio;
-    const sessionId = LOG_SESSION_ID;
-    const clientInfo = await getClientInfo();
-    clientInfo.snilsVisible = true;
-
-    if (!authState.login || !authState.password) {
-      if (!loginVal || !passwordForServer) {
-        setErrorMessage('Введите ФИО и дату рождения в формате ДД.ММ.ГГГГ.');
-        return;
-      }
-      authState.login = loginVal;
-      authState.password = passwordForServer;
-    }
-
-    if (snilsFormatted.length !== 14) {
-      setErrorMessage(snilsFormatted ? 'Неверный СНИЛС.' : 'Для входа введите СНИЛС.');
-      return;
-    }
-
-    startAuthLoading('Проверка СНИЛС');
-
-    google.script.run
-      .withSuccessHandler(response => {
-        if (response && response.error) {
-          setErrorMessage(response.error, getAuthMessageType(response.error));
-          stopAuthLoading();
-          return;
-        }
-
-        updateDocumentAthleteStoreFromAuthResponse(response, adminFio);
-        if (response && response.athleteDirectoryLoadFailed) {
-          setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
-        }
-        saveAuthInputs(
-          response && response.authIdentity && response.authIdentity.fio || authState.login,
-          response && response.authIdentity && response.authIdentity.birthDate || dom.password.value,
-          snilsFormatted
-        );
-        updateTrainingFillAccessFromAuth(response);
-        localStorage.setItem(AUTH_STORAGE_KEYS.isLoggedIn, '1');
-        authState.awaitingSnils = false;
-        authState.login = '';
-        authState.password = '';
-        dom.snilsWrap.style.display = 'block';
-        showDocsResult(response);
-      })
-      .withFailureHandler(handleDocsRequestFailure)
-      .verifySnils(authState.login, authState.password, snilsFormatted, clientInfo, sessionId, adminFio);
+      .checkLogin(loginVal, passwordForServer, clientInfo, snilsFormatted, attemptSessionId, adminFio);
   }
 
   async function getClientInfo() {
@@ -1789,34 +1617,34 @@
   }
 
   function loadDataSilently() {
-    const loginVal = localStorage.getItem(AUTH_STORAGE_KEYS.savedLogin);
-    const dateRaw = localStorage.getItem(AUTH_STORAGE_KEYS.savedDate);
-    const snils = formatSnilsInput(localStorage.getItem(AUTH_STORAGE_KEYS.savedSnils) || '');
-    if (!loginVal || !dateRaw) {
-      clearTrainingFillAccessCache();
-      return;
-    }
-
-    const passwordForServer = toServerDate(dateRaw);
-    if (!passwordForServer) {
-      clearTrainingFillAccessCache();
-      return;
-    }
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); } catch (_error) { return; }
 
     google.script.run
       .withSuccessHandler(response => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot)) return;
         if (response && !response.error && !response.requiresSnils && response.authIdentity) {
-          updateTrainingFillAccessFromAuth(response);
+          currentAuthSession.canFillTraining = response.canFillTraining === true;
+          const identityKey = getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate);
+          try {
+            localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify({
+              identityKey,
+              allowed: currentAuthSession.canFillTraining
+            }));
+          } catch (_error) {}
+          setAttendanceEntryPanelVisible(currentAuthSession.canFillTraining);
           return;
         }
         clearTrainingFillAccessCache();
-        localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
       })
       .withFailureHandler(() => {
-        clearTrainingFillAccessCache();
-        localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
+        if (isCurrentAuthSnapshotActive(authSnapshot)) clearTrainingFillAccessCache();
       })
-      .checkLogin(loginVal, passwordForServer, { silent: true, snilsVisible: true }, snils, LOG_SESSION_ID, '');
+      .checkLogin(
+        authSnapshot.login, authSnapshot.password,
+        { silent: true, snilsVisible: true }, authSnapshot.snils,
+        authSnapshot.logSessionId, ''
+      );
   }
 
   function getLogIdentityKey(login, birthDate) {
@@ -1844,8 +1672,10 @@
 
   function applyCachedTrainingFillAccess() {
     const record = readTrainingFillAccessCache();
-    const currentIdentityKey = getLogIdentityKey(dom.login.value, dom.password.value);
-    const allowed = Boolean(record && record.allowed === true && record.identityKey === currentIdentityKey);
+    const savedIdentity = getSavedAuthIdentity();
+    const currentIdentityKey = getLogIdentityKey(savedIdentity.fio, savedIdentity.birthDate);
+    const allowed = Boolean(record && record.allowed === true && currentIdentityKey
+      && record.identityKey === currentIdentityKey);
     setAttendanceEntryPanelVisible(allowed);
     return allowed;
   }
@@ -1856,23 +1686,22 @@
   }
 
   function updateTrainingFillAccessFromAuth(response) {
-    const identity = response && response.authIdentity;
-    const identityKey = identity ? getLogIdentityKey(identity.fio, identity.birthDate) : '';
-    if (!identityKey || typeof response.canFillTraining !== 'boolean') {
+    if (!currentAuthSession || !currentAuthSession.identity || typeof response.canFillTraining !== 'boolean') {
       clearTrainingFillAccessCache();
       return false;
     }
-
-    const record = { identityKey, allowed: response.canFillTraining === true };
+    const identityKey = getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate);
+    if (!identityKey) {
+      clearTrainingFillAccessCache();
+      return false;
+    }
+    currentAuthSession.canFillTraining = response.canFillTraining === true;
+    const record = { identityKey, allowed: currentAuthSession.canFillTraining };
     try {
       localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify(record));
-    } catch (_error) {
-      // При недоступном localStorage используем ответ текущей серверной проверки.
-    }
-    const currentIdentityKey = getLogIdentityKey(dom.login.value, dom.password.value);
-    const allowed = record.allowed && record.identityKey === currentIdentityKey;
-    setAttendanceEntryPanelVisible(allowed);
-    return allowed;
+    } catch (_error) {}
+    setAttendanceEntryPanelVisible(record.allowed);
+    return record.allowed;
   }
 
   function clearSavedAuthentication() {
@@ -1882,11 +1711,10 @@
     localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
   }
 
-  function startNewLogSessionForIdentity(login, birthDate) {
+  function startNewLogSessionForIdentity(login, birthDate, attemptSessionId) {
     const nextIdentityKey = getLogIdentityKey(login, birthDate);
     if (nextIdentityKey === LOG_SESSION_IDENTITY_KEY) return false;
-
-    LOG_SESSION_ID = createLogSessionId();
+    LOG_SESSION_ID = attemptSessionId || createLogSessionId();
     LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
     return true;
   }
@@ -1969,19 +1797,10 @@
   }
 
   async function logInitialPageOpen() {
-    const loginVal = dom.login.value.trim();
-    const passwordForServer = toServerDate(formatDateInput(dom.password.value, { finalizeYear: true }));
-    const snilsFormatted = formatSnilsInput(dom.snils.value);
+    // Открытие страницы ещё не подтверждает личность: поля формы не попадают в журнал.
     const sessionId = LOG_SESSION_ID;
-    LOG_SESSION_IDENTITY_KEY = getLogIdentityKey(loginVal, passwordForServer);
     const clientInfo = await getClientInfo();
-
-    return logPageOpenClient({
-      login: loginVal,
-      password: passwordForServer,
-      snils: snilsFormatted,
-      clientInfo
-    }, sessionId, true);
+    return logPageOpenClient({ clientInfo }, sessionId, true);
   }
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -2696,12 +2515,7 @@
   });
 
   dom.login.addEventListener('input', function() {
-    clearSavedAuthentication();
-    clearTrainingFillAccessCache();
     selectedAthleteAdminFio = '';
-    hideSnilsStep();
-    dom.password.value = '';
-    dom.snils.value = '';
     dom.error.textContent = '';
     renderDocumentAthleteSuggestions();
   });
@@ -2768,10 +2582,8 @@
       if (position >= 3) chars[2] = '.';
       if (position >= 6) chars[5] = '.';
       input.value = normalizeMaskedDateValue(chars.join(''));
-      clearSavedAuthentication();
-      clearTrainingFillAccessCache();
+      selectedAthleteAdminFio = '';
       setMaskedDateSelection(input, getNextMaskedDateCursorPosition(position));
-      hideSnilsStep();
       return;
     }
 
@@ -2789,19 +2601,12 @@
       chars[position] = ' ';
     }
     input.value = normalizeMaskedDateValue(chars.join(''));
-    clearSavedAuthentication();
-    clearTrainingFillAccessCache();
     setMaskedDateSelection(input, end > start ? start : (e.key === 'Backspace' ? position : start));
     selectedAthleteAdminFio = '';
-    hideSnilsStep();
   });
 
   dom.password.addEventListener('input', function(e) {
-    clearSavedAuthentication();
-    clearTrainingFillAccessCache();
     selectedAthleteAdminFio = '';
-    hideSnilsStep();
-    dom.snils.value = '';
     const normalized = normalizeMaskedDateValue(e.target.value);
     if (normalized !== e.target.value) e.target.value = normalized;
   });
