@@ -1442,7 +1442,29 @@ function updateResultCell(login, password, snils, columnName, value) {
   isDate: validation.rule.special === 'date'
 });
     const onSaveChanged = changed ? runFieldOnSaveAction_(validation.fieldConfig, sheet, header, rowIndex, historyTimestamp) : false;
-    return { ok: true, identityChanged: changed && identityChanged, changed, onSaveChanged };
+
+    const response = { ok: true, identityChanged: changed && identityChanged, changed, onSaveChanged };
+    if (identityChanged && changed) {
+      // Возвращаем именно сохранённые сервером реквизиты и повторно вычисленное
+      // право заполнения посещаемости для той же строки.
+      const updatedRow = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
+      const loginCol = authCols.loginCol;
+      const birthDateCol = authCols.passCol;
+      const updatedSnilsCol = getSnilsColumnIndex(header);
+      const groupCol = header.indexOf(TRAINING_CONFIG.athleteGroupHeader);
+      const updatedFio = formatCellValue(updatedRow[loginCol]).trim();
+      const updatedBirthDate = formatAuthPasswordValue_(updatedRow[birthDateCol]).trim();
+      const updatedSnils = updatedSnilsCol >= 0 ? normalizeSnils(updatedRow[updatedSnilsCol]) : '';
+      const updatedGroup = groupCol >= 0 ? formatCellValue(updatedRow[groupCol]).trim() : '';
+
+      response.authIdentity = {
+        fio: updatedFio,
+        birthDate: updatedBirthDate,
+        snils: updatedSnils
+      };
+      response.canFillTraining = canFillTraining_(updatedFio, updatedGroup);
+    }
+    return response;
   }
 
   throw new Error('Строка для обновления не найдена.');
