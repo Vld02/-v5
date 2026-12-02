@@ -1710,6 +1710,20 @@
     const passwordForServer = toServerDate(dateInput.value);
     const snilsFormatted = formatSnilsInput(dom.snils.value);
     dom.snils.value = snilsFormatted;
+
+    // При автоматическом входе восстанавливаем администратора из локальной
+    // записи, созданной при выборе этого спортсмена из справочника.
+    // Сопоставление строгое: нормализованное ФИО и дата рождения.
+    if (automatic && loginVal && passwordForServer && !selectedAthleteAdminFio) {
+      const identityKey = normalizeAthleteSearchValue(loginVal) + '|' + passwordForServer;
+      const savedAthlete = readDocumentAthletes().find(item =>
+        normalizeAthleteSearchValue(item.fio) + '|' + (toServerDate(item.birthDate) || item.birthDate) === identityKey
+      );
+      if (savedAthlete && savedAthlete.adminFio) {
+        selectedAthleteAdminFio = String(savedAthlete.adminFio).trim();
+      }
+    }
+
     const adminFio = selectedAthleteAdminFio;
     const snilsVisible = dom.snilsWrap.style.display !== 'none';
 
