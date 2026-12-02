@@ -153,6 +153,85 @@ function getLogSheet() {
   return sheet;
 }
 
+  try {
+    normalizeExistingLogSingleValueColumns_(sheet);
+  } catch (error) {
+    // Ошибка разовой очистки не должна останавливать запись нового события.
+    Logger.log('Не удалось нормализовать однократные поля журнала: ' + error.message);
+  }
+
+  return sheet;
+}
+
+/** Индексы столбцов, которые должны содержать только одно значение на строку. */
+function getLogSingleValueColumnIndexes_() {
+  return LOG_CONFIG.SINGLE_VALUE_COLUMNS
+    .map(name => LOG_COLUMNS.indexOf(name))
+    .filter(index => index >= 0);
+}
+
+/** Убирает переносы внутри постоянного значения, не теряя непустые части. */
+function normalizeLogSingleValue_(value) {
+  return String(value ?? '')
+    .split(/\r?\n|\r/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
+ * Однократно очищает исторические постоянные поля журнала.
+ * Старые переносы состояли из пустых строк, которые добавлялись для выравнивания
+ * событий; непустые части сохраняются в одной строке через пробел.
+ */
+function normalizeExistingLogSingleValueColumns_(sheet) {
+  const marker = 'LOG_SINGLE_VALUE_COLUMNS_NORMALIZED_V1_' + sheet.getSheetId();
+  const properties = PropertiesService.getScriptProperties();
+  if (properties.getProperty(marker) === '1') return;
+
+  const indexes = getLogSingleValueColumnIndexes_();
+  const lastRow = sheet.getLastRow();
+  if (!indexes.length || lastRow < 1) {
+    properties.setProperty(marker, '1');
+    return;
+  }
+
+  const firstColumn = Math.min(...indexes) + 1;
+  const lastColumn = Math.max(...indexes) + 1;
+  const width = lastColumn - firstColumn + 1;
+  let changed = false;
+
+  if (lastRow >= 2) {
+    const range = sheet.getRange(2, firstColumn, lastRow - 1, width);
+    const values = range.getValues();
+    indexes.forEach(columnIndex => {
+      const offset = columnIndex + 1 - firstColumn;
+      for (let row = 0; row < values.length; row++) {
+        const original = String(values[row][offset] ?? '');
+        const normalized = normalizeLogSingleValue_(original);
+        if (original !== normalized) {
+          values[row][offset] = normalized;
+          changed = true;
+        }
+      }
+    });
+    if (changed) range.setValues(values);
+  }
+
+  indexes.forEach(columnIndex => {
+    sheet.getRange(1, columnIndex + 1, lastRow, 1).setWrap(false);
+  });
+  properties.setProperty(marker, '1');
+}
+
+/** Настраивает однострочные поля без переноса, а событийные — с переносом. */
+function setLogRowWrapping_(range) {
+  range.setWrap(true);
+  getLogSingleValueColumnIndexes_().forEach(columnIndex => {
+    range.getCell(1, columnIndex + 1).setWrap(false);
+  });
+}
+
 /**
  * Возвращает дату и время в текстовом виде для многострочного лога.
  * @param {Date} value Дата.
@@ -272,7 +351,11 @@ function appendSessionLogRow_(sheet, payload = {}, addInitialEvent = true) {
     ''
   ];
 
-  range.setNumberFormat('@').setValues([values]).setWrap(true);
+  getLogSingleValueColumnIndexes_().forEach(columnIndex => {
+    values[columnIndex] = normalizeLogSingleValue_(values[columnIndex]);
+  });
+  range.setNumberFormat('@').setValues([values]);
+  setLogRowWrapping_(range);
 
   if (sessionId) {
     range.getCell(1, 1).setNote(getLogSessionNote_(sessionId));
@@ -321,12 +404,14 @@ function appendSessionLogPart_(sheet, rowIndex, columnName, text) {
 function appendSessionLogEvent_(sheet, rowIndex, parts = {}) {
   if (!sheet || rowIndex < 2 || !parts || typeof parts !== 'object') return;
 
+  const singleValueColumnIndexes = new Set(getLogSingleValueColumnIndexes_());
   const updates = Object.entries(parts)
     .map(([columnName, rawValue]) => ({
       columnIndex: LOG_COLUMNS.indexOf(columnName),
       value: String(rawValue ?? '').trim()
     }))
-    .filter(item => item.columnIndex >= 0);
+    // Однократные поля устанавливаются только при создании строки.
+    .filter(item => item.columnIndex >= 0 && !singleValueColumnIndexes.has(item.columnIndex));
 
   if (!updates.length) return;
 
@@ -335,31 +420,37 @@ function appendSessionLogEvent_(sheet, rowIndex, parts = {}) {
   const values = range.getValues()[0];
   const now = formatLogDateTime(new Date());
 
-  // Каждое событие занимает одну общую строку во всех многострочных
-  // столбцах журнала. В остальных столбцах записывается пустое значение.
-  // Поэтому дата/время, действие, результат, локальные данные и
-  // администратор всегда находятся строго напротив друг друга.
+  // Событийные столбцы синхронизируются по общим временным отметкам.
+  // Постоянные поля (логин, дата рождения, СНИЛС, IP, устройство и браузер)
+  // в выравнивании не участвуют и остаются обычными однострочными значениями.
   const linesByColumn = values.map((cellValue, index) => {
+    if (singleValueColumnIndexes.has(index)) return null;
     const formatted = formatLogCellValue(index, cellValue);
     return formatted === '' ? [] : formatted.split('\n');
   });
 
-  const currentLineCount = Math.max(...linesByColumn.map(lines => lines.length), 0);
+  const eventColumns = linesByColumn.filter(lines => Array.isArray(lines));
+  const currentLineCount = Math.max(...eventColumns.map(lines => lines.length), 0);
   linesByColumn.forEach(lines => {
+    if (!Array.isArray(lines)) return;
     while (lines.length < currentLineCount) lines.push('');
     lines.push('');
   });
 
-  linesByColumn[0][linesByColumn[0].length - 1] = now;
+  const dateTimeColumnIndex = LOG_COLUMNS.indexOf('Дата/время');
+  if (dateTimeColumnIndex >= 0) {
+    linesByColumn[dateTimeColumnIndex][linesByColumn[dateTimeColumnIndex].length - 1] = now;
+  }
   updates.forEach(({ columnIndex, value }) => {
     linesByColumn[columnIndex][linesByColumn[columnIndex].length - 1] = value;
   });
 
   for (let i = 0; i < width; i++) {
+    if (!Array.isArray(linesByColumn[i])) continue;
     range.getCell(1, i + 1).setRichTextValue(buildLogRichText(linesByColumn[i]));
   }
 
-  range.setWrap(true);
+  setLogRowWrapping_(range);
 }
 
 /** Добавляет действие пользователя. */
