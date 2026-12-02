@@ -447,7 +447,6 @@ function appendSessionLogEvent_(sheet, rowIndex, parts = {}) {
     range.getCell(1, i + 1).setRichTextValue(buildLogRichText(linesByColumn[i]));
   }
 
-  setLogRowWrapping_(range);
 }
 
 /** Добавляет действие пользователя. */
