@@ -1005,43 +1005,43 @@
     } catch (_) {}
   }
 
-  function writeCurrentDocumentDraft() {
-    writeDocumentDraft(currentDocsRow.draftKey, currentDocsRow.draftValues);
+  function writeCurrentDocumentDraft(docsRow = currentDocsRow) {
+    writeDocumentDraft(docsRow.draftKey, docsRow.draftValues);
   }
 
-  function scheduleDocumentDraftSave() {
+  function scheduleDocumentDraftSave(docsRow = currentDocsRow) {
     if (documentDraftSaveTimer) clearTimeout(documentDraftSaveTimer);
-    const draftKey = currentDocsRow.draftKey;
-    const draftValues = { ...currentDocsRow.draftValues };
+    const draftKey = docsRow.draftKey;
+    const draftValues = { ...docsRow.draftValues };
     documentDraftSaveTimer = setTimeout(() => {
       documentDraftSaveTimer = null;
       writeDocumentDraft(draftKey, draftValues);
     }, DOCUMENT_DRAFT_SAVE_DEBOUNCE_MS);
   }
 
-  function setDocumentDraftValue(colIndex, value) {
-    const columnName = currentDocsRow.header[colIndex];
+  function setDocumentDraftValue(colIndex, value, docsRow = currentDocsRow) {
+    const columnName = docsRow.header[colIndex];
     if (!columnName) return;
 
     const normalizedValue = String(value ?? '');
-    const serverValue = String(currentDocsRow.serverRow[colIndex] ?? '');
+    const serverValue = String(docsRow.serverRow[colIndex] ?? '');
     if (normalizedValue === serverValue) {
-      delete currentDocsRow.draftValues[columnName];
+      delete docsRow.draftValues[columnName];
     } else {
-      currentDocsRow.draftValues[columnName] = normalizedValue;
+      docsRow.draftValues[columnName] = normalizedValue;
     }
-    scheduleDocumentDraftSave();
+    scheduleDocumentDraftSave(docsRow);
   }
 
-  function removeDocumentDraftValue(colIndex) {
-    const columnName = currentDocsRow.header[colIndex];
+  function removeDocumentDraftValue(colIndex, docsRow = currentDocsRow) {
+    const columnName = docsRow.header[colIndex];
     if (!columnName) return;
-    delete currentDocsRow.draftValues[columnName];
+    delete docsRow.draftValues[columnName];
     if (documentDraftSaveTimer) {
       clearTimeout(documentDraftSaveTimer);
       documentDraftSaveTimer = null;
     }
-    writeCurrentDocumentDraft();
+    writeCurrentDocumentDraft(docsRow);
   }
 
   function moveCurrentDocumentDraftToCurrentIdentity(previousDraftKey) {
@@ -1761,7 +1761,7 @@
     }));
   }
 
-  function logLocalDataClient(localData) {
+  function logLocalDataClient(localData, sessionId = LOG_SESSION_ID) {
     const text = String(localData || '').trim();
     if (!text) return Promise.resolve();
     const sessionId = LOG_SESSION_ID;
@@ -2075,9 +2075,13 @@
   }
 
   async function copyDocumentCellValue(colIndex, button) {
-    const columnName = currentDocsRow.header[colIndex];
-    const value = String(currentDocsRow.serverRow[colIndex] ?? '');
+    const docsRowSnapshot = currentDocsRow;
+    const columnName = docsRowSnapshot.header[colIndex];
+    const value = String(docsRowSnapshot.serverRow[colIndex] ?? '');
     if (!columnName || !value.trim()) return;
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
 
     if (button) button.disabled = true;
     try {
@@ -2108,7 +2112,7 @@
         fallback.remove();
         if (!copied) throw new Error('Не удалось скопировать значение.');
       }
-      logUserActionClient(`Скопировал значение: ${getLogFieldName(columnName)}`);
+      logUserActionClient(`Скопировал значение: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
       showToast('Значение скопировано');
     } catch (error) {
       showToast(`Ошибка: ${error && error.message ? error.message : 'Не удалось скопировать значение.'}`, 'error');
@@ -2324,15 +2328,19 @@
     }
     if (!rule.editable) return;
     if (mode === 'edit') {
-      const columnName = currentDocsRow.header[colIndex];
-      logUserActionClient(`Нажал: Редактировать — ${getLogFieldName(columnName)}`);
+      const docsRowSnapshot = currentDocsRow;
+      let editAuthSnapshot;
+      try { editAuthSnapshot = getCurrentAuthCredentials(); }
+      catch (error) { showToast(error.message, 'error'); return; }
+      const columnName = docsRowSnapshot.header[colIndex];
+      logUserActionClient(`Нажал: Редактировать — ${getLogFieldName(columnName)}`, editAuthSnapshot.logSessionId);
       cell.classList.remove('is-actions-active');
       lockCellGeometryForEdit(cell);
-      const serverValue = String(currentDocsRow.serverRow[colIndex] ?? '');
+      const serverValue = String(docsRowSnapshot.serverRow[colIndex] ?? '');
       // Продолжаем незавершённое редактирование, но не используем черновик
       // как значение карточки до входа в режим редактирования.
-      const value = Object.hasOwn(currentDocsRow.draftValues, columnName)
-        ? currentDocsRow.draftValues[columnName]
+      const value = Object.hasOwn(docsRowSnapshot.draftValues, columnName)
+        ? docsRowSnapshot.draftValues[columnName]
         : serverValue;
       cell.dataset.originalValue = serverValue;
       cell.innerHTML = `<div class="cell-edit-shell"><div class="cell-editor"><div class="cell-edit-inline"><input class="cell-value-input" data-col-index="${colIndex}" value="${escapeHtmlAttr(value)}" /></div></div>${renderCellEditActions(colIndex)}</div>`;
@@ -2430,13 +2438,13 @@
       const saveLocalDraftAfterEdit = () => {
         if (!localDraftSaved && input.value !== valueBeforeEdit) {
           localDraftSaved = true;
-          setDocumentDraftValue(colIndex, input.value);
+          setDocumentDraftValue(colIndex, input.value, docsRowSnapshot);
           if (documentDraftSaveTimer) {
             clearTimeout(documentDraftSaveTimer);
             documentDraftSaveTimer = null;
           }
-          writeCurrentDocumentDraft();
-          logLocalDataClient(`Локально сохранено: ${getLogFieldName(columnName)} → ${input.value}`);
+          writeCurrentDocumentDraft(docsRowSnapshot);
+          logLocalDataClient(`Локально сохранено: ${getLogFieldName(columnName)} → ${input.value}`, editAuthSnapshot.logSessionId);
         }
       };
       input._saveLocalDraftAfterEdit = saveLocalDraftAfterEdit;
@@ -2452,7 +2460,7 @@
             renderSuggestionList();
           })
           .withFailureHandler(() => {})
-          .getFieldSuggestions(currentDocsRow.header[colIndex]);
+          .getFieldSuggestions(docsRowSnapshot.header[colIndex]);
       }
       return;
     }
@@ -2464,7 +2472,7 @@
       const existing = cell.querySelector('.cell-suggest-list');
       if (existing) existing.remove();
       delete cell.dataset.originalValue;
-      setDocumentDraftValue(colIndex, draftValue);
+      setDocumentDraftValue(colIndex, draftValue, currentDocsRow);
       // После выхода из редактирования снова показываем значение из таблицы.
       unlockCellGeometryAfterEdit(cell);
       renderCellDisplay(cell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
@@ -2502,6 +2510,7 @@
         showToast('Сохранено');
       })
       .withFailureHandler(error => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         btn.disabled = false;
         const cancelBtn = cell.querySelector('.cell-edit-btn[data-mode="cancel"]');
         if (cancelBtn) cancelBtn.disabled = false;
