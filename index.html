@@ -1573,6 +1573,7 @@
           return;
         }
 
+        const candidateStillInFields = candidateMatchesSnapshot(candidate);
         const authIdentity = response && response.authIdentity;
         if (!authIdentity || !String(authIdentity.fio || '').trim() || !toServerDate(authIdentity.birthDate)) {
           setErrorMessage('Сервер не вернул подтверждённые данные пользователя.', 'error');
@@ -1627,18 +1628,17 @@
 
         // Не перезаписываем реквизиты кандидата, если во время запроса пользователь
         // уже начал вводить другие значения.
-        if (candidateMatchesSnapshot(candidate)) {
+        if (candidateStillInFields) {
           dom.login.value = identity.fio;
           dom.password.value = formatDateInput(identity.birthDate);
           dom.snils.value = formatSnilsInput(identity.snils);
-        }
-
-        if (response && response.athleteDirectoryLoadFailed) {
-          setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
-        } else {
+          hideSnilsStep();
           dom.error.textContent = '';
         }
-        hideSnilsStep();
+
+        if (response && response.athleteDirectoryLoadFailed && candidateStillInFields) {
+          setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
+        }
         stopAuthLoading();
         showDocsResult(response, currentAuthSession.sessionToken);
       })
