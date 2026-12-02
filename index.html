@@ -1498,7 +1498,7 @@
 
     const requestId = ++authRequestSequence;
     const attemptSessionId = createLogSessionId();
-    const candidate = { login: loginVal, password: passwordForServer, snils: snilsFormatted, snilsVisible };
+    const candidate = { login: loginVal, password: passwordForServer, snils: snilsFormatted, snilsVisible, adminFio };
 
     const clientInfo = await getClientInfo();
     if (requestId !== authRequestSequence) return;
@@ -1537,7 +1537,7 @@
           return;
         }
 
-        updateDocumentAthleteStoreFromAuthResponse(response, selectedAthleteAdminFio);
+        updateDocumentAthleteStoreFromAuthResponse(response, candidate.adminFio);
         const identity = {
           fio: String(authIdentity.fio).trim(),
           birthDate: toServerDate(authIdentity.birthDate),
@@ -1739,11 +1739,9 @@
     }));
   }
 
-  function logUserActionClient(action) {
+  function logUserActionClient(action, sessionId = LOG_SESSION_ID) {
     const text = String(action || '').trim();
     if (!text) return Promise.resolve();
-    const sessionId = LOG_SESSION_ID;
-
     return enqueueLog(() => new Promise(resolve => {
       google.script.run
         .withSuccessHandler(() => resolve())
@@ -1752,11 +1750,9 @@
     }));
   }
 
-  function logUserResultClient(result) {
+  function logUserResultClient(result, sessionId = LOG_SESSION_ID) {
     const text = String(result || '').trim();
     if (!text) return Promise.resolve();
-    const sessionId = LOG_SESSION_ID;
-
     return enqueueLog(() => new Promise(resolve => {
       google.script.run
         .withSuccessHandler(() => resolve())
@@ -1838,7 +1834,8 @@
     return ` <a class="document-template-link" href="${escapeHtmlAttr(templateUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть шаблон документа">Шаблон ↗</a>`;
   }
 
-  async function showDocsResult(response) {
+  async function showDocsResult(response, expectedSessionToken) {
+    if (!currentAuthSession || currentAuthSession.sessionToken !== expectedSessionToken) return;
     if (response.error) {
       setErrorMessage(response.error, 'error');
       stopAuthLoading();
@@ -1850,10 +1847,13 @@
     try {
       await loadEditConfig();
     } catch (_error) {
-      setErrorMessage('Не удалось загрузить правила редактирования.', 'error');
-      stopAuthLoading();
+      if (currentAuthSession && currentAuthSession.sessionToken === expectedSessionToken) {
+        setErrorMessage('Не удалось загрузить правила редактирования.', 'error');
+        stopAuthLoading();
+      }
       return;
     }
+    if (!currentAuthSession || currentAuthSession.sessionToken !== expectedSessionToken) return;
 
     const header = response.header;
     const serverRow = response.row;
@@ -2038,6 +2038,10 @@
 
   function openAttachmentFile(colIndex) {
     const columnName = currentDocsRow.header[colIndex];
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
+    const docsRowSnapshot = currentDocsRow;
     const openedWindow = window.open('', '_blank');
     if (!openedWindow) {
       showToast('Браузер заблокировал открытие файла. Разрешите всплывающие окна для сайта.', 'error');
@@ -2046,13 +2050,17 @@
     openedWindow.document.title = 'Загрузка файла…';
     google.script.run
       .withSuccessHandler(file => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) {
+          openedWindow.close();
+          return;
+        }
         try {
           const binary = atob(file.base64);
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
           const objectUrl = URL.createObjectURL(new Blob([bytes], { type: file.mimeType || 'application/octet-stream' }));
           openedWindow.location.replace(objectUrl);
-          logUserActionClient(`Открыл файл: ${getLogFieldName(columnName)}`);
+          logUserActionClient(`Открыл файл: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
           setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
         } catch (error) {
           openedWindow.close();
@@ -2063,7 +2071,7 @@
         openedWindow.close();
         showToast(`Ошибка: ${(error && error.message) || 'Не удалось открыть файл.'}`, 'error');
       })
-      .getDocumentAttachmentContent(dom.login.value.trim(), toServerDate(dom.password.value), dom.snils.value.trim(), columnName);
+      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
   }
 
   async function copyDocumentCellValue(colIndex, button) {
@@ -2114,11 +2122,19 @@
     const fileState = currentDocsRow.fileStates && currentDocsRow.fileStates[colIndex];
     const isUploading = Boolean(currentDocsRow.attachmentUploads && currentDocsRow.attachmentUploads[colIndex]);
     if (!columnName || !fileState || !fileState.hasFile || isUploading) return;
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
+    const docsRowSnapshot = currentDocsRow;
 
     if (button) button.disabled = true;
-    logUserActionClient(`Нажал: Скачать файл — ${getLogFieldName(columnName)}`);
+    logUserActionClient(`Нажал: Скачать файл — ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
     google.script.run
       .withSuccessHandler(file => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) {
+          if (button && button.isConnected) button.disabled = false;
+          return;
+        }
         try {
           if (!file || !file.base64) throw new Error('Содержимое файла не получено.');
           const binary = atob(file.base64);
@@ -2134,10 +2150,10 @@
           link.click();
           link.remove();
           setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
-          logUserResultClient(`Скачивание начато: ${getLogFieldName(columnName)}`);
+          logUserResultClient(`Скачивание начато: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
           showToast(`Скачивание файла «${file.fileName || 'документ'}» начато.`);
         } catch (error) {
-          logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`);
+          logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
           showToast(`Ошибка: ${error && error.message ? error.message : 'Не удалось скачать файл.'}`, 'error');
         } finally {
           if (button && button.isConnected) button.disabled = false;
@@ -2146,10 +2162,10 @@
       .withFailureHandler(error => {
         if (button && button.isConnected) button.disabled = false;
         const message = error && error.message ? error.message : 'Не удалось скачать файл.';
-        logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`);
+        logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
         showToast(`Ошибка: ${message}`, 'error');
       })
-      .getDocumentAttachmentContent(dom.login.value.trim(), toServerDate(dom.password.value), dom.snils.value.trim(), columnName);
+      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
   }
 
   function showAttachmentReplacementDialog(onConfirm) {
@@ -2176,8 +2192,12 @@
   function handleAttachmentClick(colIndex) {
     const columnName = currentDocsRow.header[colIndex];
     if (!columnName) return;
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
+    const docsRowSnapshot = currentDocsRow;
 
-    logUserActionClient(`Нажал: Прикрепить файл — ${getLogFieldName(columnName)}`);
+    logUserActionClient(`Нажал: Прикрепить файл — ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
     const openFileSelector = () => {
       const form = document.createElement('form');
       form.style.display = 'none';
@@ -2188,9 +2208,9 @@
         input.value = value;
         form.appendChild(input);
       };
-      addHiddenField('login', dom.login.value.trim());
-      addHiddenField('password', toServerDate(dom.password.value));
-      addHiddenField('snils', dom.snils.value.trim());
+      addHiddenField('login', authSnapshot.login);
+      addHiddenField('password', authSnapshot.password);
+      addHiddenField('snils', authSnapshot.snils);
       addHiddenField('columnName', columnName);
 
       const fileInput = document.createElement('input');
@@ -2204,27 +2224,29 @@
           form.remove();
           return;
         }
-        if (!currentDocsRow.attachmentUploads) currentDocsRow.attachmentUploads = {};
-        currentDocsRow.attachmentUploads[colIndex] = true;
+        if (!docsRowSnapshot.attachmentUploads) docsRowSnapshot.attachmentUploads = {};
+        docsRowSnapshot.attachmentUploads[colIndex] = true;
         const cell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
         if (cell) renderCellDisplay(cell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
         google.script.run
           .withSuccessHandler(response => {
             form.remove();
-            delete currentDocsRow.attachmentUploads[colIndex];
+            delete docsRowSnapshot.attachmentUploads[colIndex];
+            if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
             if (currentDocsRow.fileStates) currentDocsRow.fileStates[colIndex] = (response && response.fileState) || { hasFile: true };
             const resultCell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
             if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-            logUserResultClient(`Файл загружен: ${getLogFieldName(columnName)}`);
+            logUserResultClient(`Файл загружен: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
             showToast(`Файл «${(response && response.fileName) || 'документ'}» загружен.`);
           })
           .withFailureHandler(error => {
             form.remove();
-            delete currentDocsRow.attachmentUploads[colIndex];
+            delete docsRowSnapshot.attachmentUploads[colIndex];
+            if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
             const resultCell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
             if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
             const message = error && error.message ? error.message : 'Не удалось загрузить файл.';
-            logUserResultClient(`Ошибка загрузки файла: ${getLogFieldName(columnName)}`);
+            logUserResultClient(`Ошибка загрузки файла: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
             showToast(`Ошибка: ${message}`, 'error');
           })
           .uploadDocumentAttachment(form);
@@ -2450,6 +2472,10 @@
     }
     const input = cell.querySelector('input');
     const saveValue = (input?.value || '').trim();
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
+    const docsRowSnapshot = currentDocsRow;
     const oldValue = String(currentDocsRow.serverRow[colIndex] ?? '').trim();
     const identityChanged = Boolean(rule.isIdentityField && saveValue !== oldValue);
     if (!isValidFieldValue(saveValue, rule)) return;
@@ -2461,6 +2487,7 @@
     btn.setAttribute('aria-label', 'Сохранение');
     google.script.run
       .withSuccessHandler(response => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         currentDocsRow.serverRow[colIndex] = saveValue;
         delete cell.dataset.originalValue;
         removeDocumentDraftValue(colIndex);
@@ -2471,7 +2498,7 @@
           updateCurrentIdentityAfterSave(currentDocsRow.header[colIndex], saveValue);
           moveCurrentDocumentDraftToCurrentIdentity(previousDraftKey);
         }
-        logUserResultClient(`Сохранено на сервере: ${getLogFieldName(currentDocsRow.header[colIndex])} → ${saveValue}`);
+        logUserResultClient(`Сохранено на сервере: ${getLogFieldName(currentDocsRow.header[colIndex])} → ${saveValue}`, authSnapshot.logSessionId);
         showToast('Сохранено');
       })
       .withFailureHandler(error => {
@@ -2481,10 +2508,10 @@
         btn.classList.remove('is-saving');
         btn.setAttribute('aria-label', 'Сохранить');
         const message = error && error.message ? error.message : 'Не удалось сохранить изменения.';
-        logUserResultClient(`Ошибка сохранения: ${getLogFieldName(currentDocsRow.header[colIndex])}`);
+        logUserResultClient(`Ошибка сохранения: ${getLogFieldName(currentDocsRow.header[colIndex])}`, authSnapshot.logSessionId);
         showToast(`Ошибка: ${message}`, 'error');
       })
-      .updateResultCell(dom.login.value.trim(), dom.password.value.trim(), dom.snils.value.trim(), currentDocsRow.header[colIndex], saveValue);
+      .updateResultCell(authSnapshot.login, authSnapshot.password, authSnapshot.snils, currentDocsRow.header[colIndex], saveValue);
   });
 
   document.addEventListener('click', function(e) {
