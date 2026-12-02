@@ -186,8 +186,9 @@ function normalizeLogFirstSingleValue_(value) {
 
 /**
  * Однократно очищает исторические постоянные поля журнала.
- * Старые переносы состояли из пустых строк, которые добавлялись для выравнивания
- * событий; непустые части сохраняются в одной строке через пробел.
+ * Каждая однократная колонка обрабатывается отдельно, чтобы не переписывать
+ * соседние событийные ячейки и не сбрасывать их форматирование.
+ * Для администратора сохраняется первое непустое значение.
  */
 function normalizeExistingLogSingleValueColumns_(sheet) {
   const marker = 'LOG_SINGLE_VALUE_COLUMNS_NORMALIZED_V2_' + sheet.getSheetId();
@@ -201,28 +202,25 @@ function normalizeExistingLogSingleValueColumns_(sheet) {
     return;
   }
 
-  const firstColumn = Math.min(...indexes) + 1;
-  const lastColumn = Math.max(...indexes) + 1;
-  const width = lastColumn - firstColumn + 1;
-  let changed = false;
-
   if (lastRow >= 2) {
-    const range = sheet.getRange(2, firstColumn, lastRow - 1, width);
-    const values = range.getValues();
     indexes.forEach(columnIndex => {
-      const offset = columnIndex + 1 - firstColumn;
+      const range = sheet.getRange(2, columnIndex + 1, lastRow - 1, 1);
+      const values = range.getValues();
+      let changed = false;
+
       for (let row = 0; row < values.length; row++) {
-        const original = String(values[row][offset] ?? '');
+        const original = String(values[row][0] ?? '');
         const normalized = LOG_COLUMNS[columnIndex] === 'Администратор'
           ? normalizeLogFirstSingleValue_(original)
           : normalizeLogSingleValue_(original);
         if (original !== normalized) {
-          values[row][offset] = normalized;
+          values[row][0] = normalized;
           changed = true;
         }
       }
+
+      if (changed) range.setValues(values);
     });
-    if (changed) range.setValues(values);
   }
 
   indexes.forEach(columnIndex => {
