@@ -898,7 +898,8 @@
     if (!snapshot) return false;
     return normalizeAthleteSearchValue(dom.login.value) === normalizeAthleteSearchValue(snapshot.login)
       && toServerDate(formatDateInput(dom.password.value, { finalizeYear: true })) === snapshot.password
-      && String(dom.snils.value || '').replace(/\D/g, '') === String(snapshot.snils || '').replace(/\D/g, '');
+      && String(dom.snils.value || '').replace(/\D/g, '') === String(snapshot.snils || '').replace(/\D/g, '')
+      && selectedAthleteAdminFio === String(snapshot.adminFio || '');
   }
   // Идентификатор текущей пары «ФИО + дата рождения» в журнале.
   // При переходе к другому пользователю создаётся новый идентификатор.
@@ -1175,18 +1176,18 @@
     return true;
   }
 
-  function logUserMessage(message, type = 'warning') {
+  function logUserMessage(message, type = 'warning', sessionId = LOG_SESSION_ID) {
     const text = String(message || '').trim();
     if (!text) return;
     const prefix = type === 'error' ? 'Ошибка' : 'Предупреждение';
     const normalized = text.replace(/^(Ошибка|Предупреждение):\s*/i, '');
-    logUserResultClient(`${prefix}: ${normalized}`);
+    logUserResultClient(`${prefix}: ${normalized}`, sessionId);
   }
 
-  function setErrorMessage(message, type = 'warning') {
+  function setErrorMessage(message, type = 'warning', sessionId = LOG_SESSION_ID) {
     const text = String(message || '').trim();
     dom.error.textContent = text;
-    if (text) logUserMessage(text, type);
+    if (text) logUserMessage(text, type, sessionId);
   }
 
   function getAuthMessageType(message) {
@@ -1469,9 +1470,9 @@
     return `${day}.${month}.${parsed.year}`;
   }
 
-  function handleDocsRequestFailure(error) {
+  function handleDocsRequestFailure(error, sessionId = LOG_SESSION_ID) {
     const message = error && error.message ? error.message : 'Не удалось выполнить аутентификацию.';
-    setErrorMessage(`Ошибка: ${message}`, 'error');
+    setErrorMessage(`Ошибка: ${message}`, 'error', sessionId);
     stopAuthLoading();
   }
 
@@ -1515,14 +1516,14 @@
 
     google.script.run
       .withSuccessHandler(response => {
-        if (requestId !== authRequestSequence) return;
+        if (requestId !== authRequestSequence || !candidateMatchesSnapshot(candidate)) return;
 
         if (response && response.error) {
           if (automatic && !currentAuthSession) {
             clearTrainingFillAccessCache();
             localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
           }
-          setErrorMessage(response.error, getAuthMessageType(response.error));
+          setErrorMessage(response.error, getAuthMessageType(response.error), attemptSessionId);
           stopAuthLoading();
           return;
         }
@@ -1534,7 +1535,7 @@
             switchTab('docs');
           }
           showSnilsStep();
-          setErrorMessage(response.snilsError === 'invalid' ? 'Неверный СНИЛС.' : 'Для входа введите СНИЛС.');
+          setErrorMessage(response.snilsError === 'invalid' ? 'Неверный СНИЛС.' : 'Для входа введите СНИЛС.', 'warning', attemptSessionId);
           return;
         }
 
@@ -1613,7 +1614,7 @@
           clearTrainingFillAccessCache();
           localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
         }
-        handleDocsRequestFailure(error);
+        handleDocsRequestFailure(error, attemptSessionId);
       })
       .checkLogin(loginVal, passwordForServer, clientInfo, snilsFormatted, attemptSessionId, adminFio);
   }
@@ -2082,6 +2083,7 @@
       })
       .withFailureHandler(error => {
         openedWindow.close();
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         showToast(`Ошибка: ${(error && error.message) || 'Не удалось открыть файл.'}`, 'error');
       })
       .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
@@ -2178,6 +2180,7 @@
       })
       .withFailureHandler(error => {
         if (button && button.isConnected) button.disabled = false;
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         const message = error && error.message ? error.message : 'Не удалось скачать файл.';
         logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
         showToast(`Ошибка: ${message}`, 'error');
