@@ -1208,29 +1208,44 @@
     if (toast && toast.isConnected) toast.remove();
   }
 
-  function updateCurrentIdentityAfterSave(columnName, value) {
+  function updateCurrentIdentityAfterSave(columnName, value, response = {}) {
     if (!currentAuthSession || !currentAuthSession.identity) return false;
     const identity = currentAuthSession.identity;
     const candidateWasCurrentUser = candidateMatchesIdentity(identity);
 
-    if (columnName === CLIENT_CONFIG.authFields.login) identity.fio = String(value || '').trim();
-    else if (columnName === CLIENT_CONFIG.authFields.password) identity.birthDate = toServerDate(value) || String(value || '').trim();
-    else if (columnName === CLIENT_CONFIG.authFields.snils) identity.snils = String(value || '').replace(/\D/g, '');
+    if (response.authIdentity && typeof response.authIdentity === 'object') {
+      identity.fio = String(response.authIdentity.fio || '').trim();
+      identity.birthDate = toServerDate(response.authIdentity.birthDate) || '';
+      identity.snils = String(response.authIdentity.snils || '').replace(/\D/g, '');
+    } else if (columnName === CLIENT_CONFIG.authFields.login) {
+      identity.fio = String(value || '').trim();
+    } else if (columnName === CLIENT_CONFIG.authFields.password) {
+      identity.birthDate = toServerDate(value) || String(value || '').trim();
+    } else if (columnName === CLIENT_CONFIG.authFields.snils) {
+      identity.snils = String(value || '').replace(/\D/g, '');
+    }
 
+    if (!identity.fio || !identity.birthDate) return false;
+    if (typeof response.canFillTraining === 'boolean') {
+      currentAuthSession.canFillTraining = response.canFillTraining;
+    }
     currentAuthSession.generation += 1;
     saveAuthInputs(identity.fio, identity.birthDate, formatSnilsInput(identity.snils || ''));
 
     const nextIdentityKey = getLogIdentityKey(identity.fio, identity.birthDate);
     LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
-    const permissionRecord = { identityKey: nextIdentityKey, allowed: currentAuthSession.canFillTraining === true };
+    const permissionRecord = {
+      identityKey: nextIdentityKey,
+      allowed: currentAuthSession.canFillTraining === true
+    };
     try { localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify(permissionRecord)); } catch (_error) {}
     setAttendanceEntryPanelVisible(permissionRecord.allowed);
 
     // Поля обновляются только если они всё ещё показывали текущего пользователя.
     if (candidateWasCurrentUser) {
-      if (columnName === CLIENT_CONFIG.authFields.login) dom.login.value = identity.fio;
-      if (columnName === CLIENT_CONFIG.authFields.password) dom.password.value = formatDateInput(identity.birthDate);
-      if (columnName === CLIENT_CONFIG.authFields.snils) dom.snils.value = formatSnilsInput(identity.snils || '');
+      dom.login.value = identity.fio;
+      dom.password.value = formatDateInput(identity.birthDate);
+      dom.snils.value = formatSnilsInput(identity.snils || '');
     }
     return true;
   }
@@ -2540,7 +2555,7 @@
         renderCellDisplay(cell, colIndex, saveValue);
         if (identityChanged || (response && response.identityChanged)) {
           const previousDraftKey = currentDocsRow.draftKey;
-          updateCurrentIdentityAfterSave(currentDocsRow.header[colIndex], saveValue);
+          updateCurrentIdentityAfterSave(currentDocsRow.header[colIndex], saveValue, response);
           moveCurrentDocumentDraftToCurrentIdentity(previousDraftKey);
         }
         logUserResultClient(`Сохранено на сервере: ${getLogFieldName(currentDocsRow.header[colIndex])} → ${saveValue}`, authSnapshot.logSessionId);
