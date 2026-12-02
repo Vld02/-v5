@@ -1476,6 +1476,23 @@
     stopAuthLoading();
   }
 
+  function invalidateCurrentAuthSession() {
+    currentAuthSession = null;
+    localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
+    clearTrainingFillAccessCache();
+    if (documentDraftSaveTimer) {
+      clearTimeout(documentDraftSaveTimer);
+      documentDraftSaveTimer = null;
+      writeCurrentDocumentDraft();
+    }
+    currentDocsRow = {
+      header: [], serverRow: [], sourceRowIndex: null, colors: [],
+      fileStates: [], attachmentUploads: {}, draftValues: {}, draftKey: ''
+    };
+    const resultContainer = document.getElementById('result');
+    if (resultContainer) resultContainer.replaceChildren();
+  }
+
   async function loginDocs(options = {}) {
     const automatic = options.automatic === true;
     const requestId = ++authRequestSequence;
@@ -1516,9 +1533,10 @@
 
     google.script.run
       .withSuccessHandler(response => {
-        if (requestId !== authRequestSequence || !candidateMatchesSnapshot(candidate)) return;
+        if (requestId !== authRequestSequence) return;
 
         if (response && response.error) {
+          if (!candidateMatchesSnapshot(candidate)) return;
           if (automatic && !currentAuthSession) {
             clearTrainingFillAccessCache();
             localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
@@ -1529,6 +1547,7 @@
         }
 
         if (response && response.requiresSnils) {
+          if (!candidateMatchesSnapshot(candidate)) return;
           if (automatic && !currentAuthSession) {
             clearTrainingFillAccessCache();
             localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
@@ -1659,10 +1678,11 @@
           setAttendanceEntryPanelVisible(currentAuthSession.canFillTraining);
           return;
         }
-        clearTrainingFillAccessCache();
+        invalidateCurrentAuthSession();
       })
       .withFailureHandler(() => {
-        if (isCurrentAuthSnapshotActive(authSnapshot)) clearTrainingFillAccessCache();
+        // Сетевой сбой не доказывает, что авторизация отозвана.
+        if (isCurrentAuthSnapshotActive(authSnapshot)) return;
       })
       .checkLogin(
         authSnapshot.login, authSnapshot.password,
