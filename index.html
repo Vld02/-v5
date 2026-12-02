@@ -1306,6 +1306,189 @@
   /*************************************************
    * ДОКУМЕНТЫ: РАБОТА С ДАТОЙ И АВТОРИЗАЦИЯ
    *************************************************/
+  let authLoadingTimer = null;
+  let authLoadingBaseText = '';
+
+  function startAuthLoading(baseText) {
+    stopAuthLoading();
+    authLoadingBaseText = baseText;
+    let dots = 0;
+    dom.loading.innerText = authLoadingBaseText;
+    authLoadingTimer = setInterval(() => {
+      dots = (dots + 1) % 4;
+      dom.loading.innerText = \${authLoadingBaseText}\${'.'.repeat(dots)};
+    }, UI_TIMINGS.authLoadingAnimationMs);
+  }
+
+  function stopAuthLoading() {
+    if (authLoadingTimer) {
+      clearInterval(authLoadingTimer);
+      authLoadingTimer = null;
+    }
+    dom.loading.innerText = '';
+  }
+
+  function formatSnilsInput(value) {
+    const digits = String(value || '').replace(/\D/g, '').slice(0, 11);
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return \${digits.slice(0, 3)}-\${digits.slice(3)};
+    if (digits.length <= 9) return \${digits.slice(0, 3)}-\${digits.slice(3, 6)}-\${digits.slice(6)};
+    return \${digits.slice(0, 3)}-\${digits.slice(3, 6)}-\${digits.slice(6, 9)}-\${digits.slice(9)};
+  }
+
+  function normalizeAthleteSearchValue(value) {
+    return String(value || '').trim().toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').replace(/\s+/g, ' ');
+  }
+
+  function readDocumentAthletes() {
+    try {
+      const raw = localStorage.getItem(AUTH_STORAGE_KEYS.documentAthletes);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(item => item && typeof item.fio === 'string' && typeof item.birthDate === 'string')
+        .map(item => ({
+          fio: item.fio.trim(),
+          birthDate: toServerDate(item.birthDate) || item.birthDate.trim(),
+          snils: formatSnilsInput(item.snils || ''),
+          adminFio: String(item.adminFio || '').trim()
+        }))
+        .filter(item => item.fio && item.birthDate);
+    } catch (_error) {
+      return [];
+    }
+  }
+
+  function saveConfirmedDocumentAthlete(identity, adminFio = '') {
+    if (!identity || typeof identity !== 'object') return;
+    const fio = String(identity.fio || '').trim();
+    const birthDate = toServerDate(String(identity.birthDate || ''));
+    if (!fio || !birthDate) return;
+
+    const record = {
+      fio,
+      birthDate,
+      snils: formatSnilsInput(identity.snils || ''),
+      adminFio: String(adminFio || identity.adminFio || '').trim()
+    };
+    const recordKey = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
+    const records = readDocumentAthletes().filter(item =>
+      normalizeAthleteSearchValue(item.fio) + '|' + item.birthDate !== recordKey
+    );
+    records.push(record);
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEYS.documentAthletes, JSON.stringify(records));
+    } catch (error) {
+      console.warn('Не удалось сохранить локальный список спортсменов:', error);
+    }
+  }
+
+  function replaceDocumentAthleteDirectory(records, adminFio = '') {
+    if (!Array.isArray(records)) return false;
+
+    const uniqueRecords = new Map();
+    records.forEach(item => {
+      if (!item || typeof item.fio !== 'string' || typeof item.birthDate !== 'string') return;
+      const fio = item.fio.trim();
+      const birthDate = toServerDate(item.birthDate) || item.birthDate.trim();
+      if (!fio || !birthDate) return;
+
+      const record = {
+        fio,
+        birthDate,
+        snils: formatSnilsInput(item.snils || ''),
+        adminFio: String(adminFio || '').trim()
+      };
+      const key = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
+      uniqueRecords.set(key, record);
+    });
+
+    try {
+      localStorage.setItem(
+        AUTH_STORAGE_KEYS.documentAthletes,
+        JSON.stringify([...uniqueRecords.values()])
+      );
+      return true;
+    } catch (error) {
+      console.warn('Не удалось обновить локальный справочник спортсменов:', error);
+      return false;
+    }
+  }
+
+  function updateDocumentAthleteStoreFromAuthResponse(response, selectedAdminFio = '') {
+    if (response && Array.isArray(response.athleteDirectory)) {
+      // Метка полного справочника формируется только из подтверждённого ФИО администратора.
+      const adminFio = response.authIdentity && response.authIdentity.fio
+        ? response.authIdentity.fio
+        : '';
+      replaceDocumentAthleteDirectory(response.athleteDirectory, adminFio);
+      return;
+    }
+    saveConfirmedDocumentAthlete(response && response.authIdentity, selectedAdminFio);
+  }
+
+  let athleteSuggestionRecords = [];
+  let athleteSuggestionActiveIndex = -1;
+  // Метка источника принадлежит только кандидату, не активной сессии.
+  let selectedAthleteAdminFio = '';
+
+  function hideDocumentAthleteSuggestions() {
+    athleteSuggestionRecords = [];
+    athleteSuggestionActiveIndex = -1;
+    dom.loginSuggestions.innerHTML = '';
+    dom.loginSuggestions.hidden = true;
+    dom.login.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderDocumentAthleteSuggestions() {
+    const query = normalizeAthleteSearchValue(dom.login.value);
+    if (query.length < 2) {
+      hideDocumentAthleteSuggestions();
+      return;
+    }
+    athleteSuggestionRecords = readDocumentAthletes()
+      .filter(item => normalizeAthleteSearchValue(item.fio).includes(query))
+      .slice(0, 10);
+    if (!athleteSuggestionRecords.length) {
+      hideDocumentAthleteSuggestions();
+      return;
+    }
+
+    athleteSuggestionActiveIndex = -1;
+    dom.loginSuggestions.innerHTML = athleteSuggestionRecords.map((item, index) =>
+      '<div class="auth-athlete-suggestion" role="option" aria-selected="false" data-athlete-index="' + index + '">' +
+        '<span class="auth-athlete-suggestion-name">' + escapeHtml(item.fio) + '</span>' +
+        '<span class="auth-athlete-suggestion-date">' + escapeHtml(item.birthDate) + '</span>' +
+      '</div>'
+    ).join('');
+    dom.loginSuggestions.hidden = false;
+    dom.login.setAttribute('aria-expanded', 'true');
+  }
+
+  function setActiveAthleteSuggestion(index) {
+    const options = [...dom.loginSuggestions.querySelectorAll('[data-athlete-index]')];
+    if (!options.length) return;
+    athleteSuggestionActiveIndex = Math.max(0, Math.min(index, options.length - 1));
+    options.forEach((option, optionIndex) => {
+      const active = optionIndex === athleteSuggestionActiveIndex;
+      option.classList.toggle('active', active);
+      option.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    options[athleteSuggestionActiveIndex].scrollIntoView({ block: 'nearest' });
+  }
+
+  function selectDocumentAthlete(index) {
+    const athlete = athleteSuggestionRecords[index];
+    if (!athlete) return;
+    dom.login.value = athlete.fio;
+    dom.password.value = formatDateInput(athlete.birthDate, { finalizeYear: true });
+    dom.snils.value = formatSnilsInput(athlete.snils);
+    hideDocumentAthleteSuggestions();
+    selectedAthleteAdminFio = String(athlete.adminFio || '').trim();
+    dom.error.textContent = '';
+    dom.password.focus();
+  }
+
   function showSnilsStep() {
     dom.snilsWrap.style.display = 'block';
     dom.snils.focus();
