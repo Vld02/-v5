@@ -176,13 +176,21 @@ function normalizeLogSingleValue_(value) {
     .join(' ');
 }
 
+/** Для исторических записей администратора берётся первое непустое значение. */
+function normalizeLogFirstSingleValue_(value) {
+  return String(value ?? '')
+    .split(/\r?\n|\r/)
+    .map(line => line.trim())
+    .find(Boolean) || '';
+}
+
 /**
  * Однократно очищает исторические постоянные поля журнала.
  * Старые переносы состояли из пустых строк, которые добавлялись для выравнивания
  * событий; непустые части сохраняются в одной строке через пробел.
  */
 function normalizeExistingLogSingleValueColumns_(sheet) {
-  const marker = 'LOG_SINGLE_VALUE_COLUMNS_NORMALIZED_V1_' + sheet.getSheetId();
+  const marker = 'LOG_SINGLE_VALUE_COLUMNS_NORMALIZED_V2_' + sheet.getSheetId();
   const properties = PropertiesService.getScriptProperties();
   if (properties.getProperty(marker) === '1') return;
 
@@ -205,7 +213,9 @@ function normalizeExistingLogSingleValueColumns_(sheet) {
       const offset = columnIndex + 1 - firstColumn;
       for (let row = 0; row < values.length; row++) {
         const original = String(values[row][offset] ?? '');
-        const normalized = normalizeLogSingleValue_(original);
+        const normalized = LOG_COLUMNS[columnIndex] === 'Администратор'
+          ? normalizeLogFirstSingleValue_(original)
+          : normalizeLogSingleValue_(original);
         if (original !== normalized) {
           values[row][offset] = normalized;
           changed = true;
@@ -227,6 +237,23 @@ function setLogRowWrapping_(range) {
   getLogSingleValueColumnIndexes_().forEach(columnIndex => {
     range.getCell(1, columnIndex + 1).setWrap(false);
   });
+}
+
+/** Заполняет однократное поле только если оно ещё пустое. */
+function setLogSingleValueIfBlank_(sheet, rowIndex, columnName, value) {
+  const columnIndex = LOG_COLUMNS.indexOf(columnName);
+  if (!sheet || rowIndex < 2 || columnIndex < 0 ||
+      !LOG_CONFIG.SINGLE_VALUE_COLUMNS.includes(columnName)) return;
+
+  const normalized = columnName === 'Администратор'
+    ? normalizeLogFirstSingleValue_(value)
+    : normalizeLogSingleValue_(value);
+  if (!normalized) return;
+
+  const cell = sheet.getRange(rowIndex, columnIndex + 1);
+  if (normalizeLogSingleValue_(cell.getValue())) return;
+
+  cell.setNumberFormat('@').setValue(normalized).setWrap(false);
 }
 
 /**
@@ -343,13 +370,15 @@ function appendSessionLogRow_(sheet, payload = {}, addInitialEvent = true) {
     clientInfo.device || '',
     clientInfo.browser || '',
     addInitialEvent ? 'Открыл сайт' : '',
-    addInitialEvent ? 'Зашел на сайт' : '',
+    addInitialEvent ? (payload.initialResult || 'Зашел на сайт') : '',
     '',
-    ''
+    payload.adminFio || ''
   ];
 
   getLogSingleValueColumnIndexes_().forEach(columnIndex => {
-    values[columnIndex] = normalizeLogSingleValue_(values[columnIndex]);
+    values[columnIndex] = LOG_COLUMNS[columnIndex] === 'Администратор'
+      ? normalizeLogFirstSingleValue_(values[columnIndex])
+      : normalizeLogSingleValue_(values[columnIndex]);
   });
   range.setNumberFormat('@').setValues([values]);
   setLogRowWrapping_(range);
@@ -539,9 +568,11 @@ function logAuthAttempt(payload = {}) {
 
     const rowIndex = ensureSessionLogRow_(sheet, payload, payload.sessionId, false);
     if (rowIndex >= 2) {
+      // Администратор — однократное поле. Авторизация может определить его
+      // уже после создания строки открытия сайта; заполняем только пустую ячейку.
+      setLogSingleValueIfBlank_(sheet, rowIndex, 'Администратор', payload.adminFio);
       appendSessionLogEvent_(sheet, rowIndex, {
-        'Результат действия': payload.status,
-        'Администратор': payload.adminFio || ''
+        'Результат действия': payload.status
       });
     }
   } finally {
@@ -853,6 +884,7 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
   logStage(`Получены границы листа: rows=${lastRow}, cols=${lastCol}`, startedAt);
 
   if (lastRow < 2 || lastCol < 1) {
+    logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: 'Таблица пуста' });
     return { error: 'Таблица пуста.' };
   }
 
@@ -884,10 +916,12 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
 
     if (rowLogin === normalizedLogin && rowPassword === password) {
       const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
+      const matchedFio = formatCellValue(logins[i][0]).trim();
+      const logAdminFio = canLoadAthleteDirectory_(matchedFio) ? matchedFio : adminFio;
       if (rowSnils && rowSnils !== expectedSnils) {
         const snilsVisible = Boolean(clientInfo.snilsVisible);
         const snilsStatus = expectedSnils && snilsVisible ? 'Неверный СНИЛС' : 'Требуется ввод СНИЛС';
-        logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: snilsStatus });
+        logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: snilsStatus });
         logStage(expectedSnils && snilsVisible ? 'Совпадение найдено, СНИЛС неверный' : 'Совпадение найдено, требуется СНИЛС', startedAt);
         return { requiresSnils: true, snilsError: expectedSnils && snilsVisible ? 'invalid' : 'required' };
       }
@@ -895,8 +929,6 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
       const rowIndex = i + 2;
       const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
       const rowBackgrounds = sheet.getRange(rowIndex, 1, 1, lastCol).getBackgrounds()[0];
-      const authenticatedFio = formatCellValue(row[authCols.loginCol]).trim();
-      const logAdminFio = canLoadAthleteDirectory_(authenticatedFio) ? authenticatedFio : adminFio;
       logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Удачный вход' });
       logStage('Совпадение найдено, данные строки загружены', startedAt);
       return prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
@@ -978,7 +1010,9 @@ function verifySnils(login, password, snils, clientInfo = {}, sessionId = '', ad
       }
 
       if (rowSnils !== expectedSnils) {
-        logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: 'Неверный СНИЛС' });
+        const matchedFio = formatCellValue(logins[i][0]).trim();
+        const logAdminFio = canLoadAthleteDirectory_(matchedFio) ? matchedFio : adminFio;
+        logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Неверный СНИЛС' });
         return { error: 'Неверный СНИЛС.' };
       }
 
