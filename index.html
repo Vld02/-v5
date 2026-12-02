@@ -1713,25 +1713,44 @@
     const adminFio = selectedAthleteAdminFio;
     const snilsVisible = dom.snilsWrap.style.display !== 'none';
 
-    if (!loginVal || !passwordForServer) {
-      if (!automatic) setErrorMessage('Введите ФИО и дату рождения в формате ДД.ММ.ГГГГ.');
+    const hasAuthCredentials = Boolean(loginVal && passwordForServer);
+    if (!hasAuthCredentials && !automatic) {
+      setErrorMessage('Введите ФИО и дату рождения в формате ДД.ММ.ГГГГ.');
       return;
     }
+
+    const candidate = { login: loginVal, password: passwordForServer, snils: snilsFormatted, snilsVisible, adminFio };
+    const clientInfo = await getClientInfo();
+    // Автоматическое открытие фиксируется даже тогда, когда пользователь успел
+    // начать ввод до завершения получения IP и сведений о браузере.
+    if (requestId !== authRequestSequence && !automatic) return;
+    clientInfo.snilsVisible = candidate.snilsVisible;
+
+    if (automatic) {
+      await logPageOpenClient({
+        login: loginVal,
+        password: passwordForServer,
+        snils: snilsFormatted,
+        adminFio,
+        clientInfo,
+        initialResult: hasAuthCredentials
+          ? 'Автоматический вход запущен'
+          : 'Автоматический вход пропущен: не заполнены ФИО или дата рождения'
+      }, LOG_SESSION_ID, true);
+    }
+    if (requestId !== authRequestSequence) return;
+    if (!hasAuthCredentials) return;
 
     const candidateIdentityKey = getLogIdentityKey(loginVal, passwordForServer);
     const currentIdentityKey = currentAuthSession
       ? getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate)
       : '';
-    // Повторная проверка текущего пользователя остаётся в его журнале.
-    // Проверка другого кандидата получает отдельный журнал до успешного входа.
-    const attemptSessionId = currentAuthSession && candidateIdentityKey === currentIdentityKey
+    // Автоматический вход при открытии использует строку этого открытия.
+    // Ручные попытки других пользователей получают отдельные строки.
+    const attemptSessionId = automatic || (currentAuthSession && candidateIdentityKey === currentIdentityKey)
       ? LOG_SESSION_ID
       : createLogSessionId();
-    const candidate = { login: loginVal, password: passwordForServer, snils: snilsFormatted, snilsVisible, adminFio };
 
-    const clientInfo = await getClientInfo();
-    if (requestId !== authRequestSequence) return;
-    clientInfo.snilsVisible = candidate.snilsVisible;
     if (!automatic) startAuthLoading('Аутентификация');
 
     google.script.run
@@ -2030,13 +2049,6 @@
     return logUserActionClient('Нажал: Заполнить форму');
   }
 
-  async function logInitialPageOpen() {
-    // Открытие страницы ещё не подтверждает личность: поля формы не попадают в журнал.
-    const sessionId = LOG_SESSION_ID;
-    const clientInfo = await getClientInfo();
-    return logPageOpenClient({ clientInfo }, sessionId, true);
-  }
-
   window.addEventListener('DOMContentLoaded', () => {
     const savedLogin = localStorage.getItem(AUTH_STORAGE_KEYS.savedLogin);
     const savedDate = localStorage.getItem(AUTH_STORAGE_KEYS.savedDate);
@@ -2049,8 +2061,9 @@
     // Панель может появиться сразу по кэшу предыдущей успешной проверки,
     // но серверная авторизация ниже обязательно перепроверит актуальные права.
     applyCachedTrainingFillAccess();
-    logInitialPageOpen();
-    if (savedLogin && savedDate) loginDocs({ automatic: true });
+    // Автоматическая процедура запускается при каждом открытии сайта.
+    // При пустых ФИО или дате она только создаст строку журнала, без авторизации.
+    loginDocs({ automatic: true });
   });
 
   const DOCUMENT_SECTION_GROUPS = CLIENT_CONFIG.documentSections.groups;
