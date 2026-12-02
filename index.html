@@ -1567,6 +1567,21 @@
         // Журнал текущей сессии меняется только после успешного входа.
         // Каждая незавершённая/неудачная попытка имеет отдельный идентификатор.
         if (!previousIdentityKey || previousIdentityKey !== nextIdentityKey) {
+          // Перед сменой документов скрываем старую карточку: новый пользователь
+          // не должен выполнять операции с её DOM под своими реквизитами.
+          if (currentAuthSession && previousIdentityKey !== nextIdentityKey) {
+            if (documentDraftSaveTimer) {
+              clearTimeout(documentDraftSaveTimer);
+              documentDraftSaveTimer = null;
+              writeCurrentDocumentDraft();
+            }
+            currentDocsRow = {
+              header: [], serverRow: [], sourceRowIndex: null, colors: [],
+              fileStates: [], attachmentUploads: {}, draftValues: {}, draftKey: ''
+            };
+            const resultContainer = document.getElementById('result');
+            if (resultContainer) resultContainer.replaceChildren();
+          }
           LOG_SESSION_ID = attemptSessionId;
           LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
         }
@@ -1757,7 +1772,6 @@
   function logLocalDataClient(localData, sessionId = LOG_SESSION_ID) {
     const text = String(localData || '').trim();
     if (!text) return Promise.resolve();
-    const sessionId = LOG_SESSION_ID;
 
     return enqueueLog(() => new Promise(resolve => {
       google.script.run
@@ -1847,6 +1861,12 @@
       return;
     }
     if (!currentAuthSession || currentAuthSession.sessionToken !== expectedSessionToken) return;
+
+    if (documentDraftSaveTimer) {
+      clearTimeout(documentDraftSaveTimer);
+      documentDraftSaveTimer = null;
+      writeCurrentDocumentDraft();
+    }
 
     const header = response.header;
     const serverRow = response.row;
@@ -2449,6 +2469,7 @@
       if (suggestConfig) {
         google.script.run
           .withSuccessHandler(options => {
+            if (!isCurrentAuthSnapshotActive(editAuthSnapshot) || currentDocsRow !== docsRowSnapshot) return;
             suggestionOptions = Array.isArray(options) ? options : [];
             renderSuggestionList();
           })
