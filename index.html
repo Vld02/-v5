@@ -1650,7 +1650,11 @@
           clearTrainingFillAccessCache();
           localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
         }
-        handleDocsRequestFailure(error, attemptSessionId);
+        if (candidateMatchesSnapshot(candidate)) {
+          handleDocsRequestFailure(error, attemptSessionId);
+        } else {
+          stopAuthLoading();
+        }
       })
       .checkLogin(loginVal, passwordForServer, clientInfo, snilsFormatted, attemptSessionId, adminFio);
   }
