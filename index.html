@@ -1739,10 +1739,13 @@
         if (requestId !== authRequestSequence) return;
 
         if (response && response.error) {
-          if (!candidateMatchesSnapshot(candidate)) return;
           if (automatic && !currentAuthSession) {
             clearTrainingFillAccessCache();
             localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
+          }
+          if (!candidateMatchesSnapshot(candidate)) {
+            stopAuthLoading();
+            return;
           }
           setErrorMessage(response.error, getAuthMessageType(response.error), attemptSessionId);
           stopAuthLoading();
@@ -1750,12 +1753,15 @@
         }
 
         if (response && response.requiresSnils) {
-          if (!candidateMatchesSnapshot(candidate)) return;
           if (automatic && !currentAuthSession) {
             clearTrainingFillAccessCache();
             localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
-            switchTab('docs');
           }
+          if (!candidateMatchesSnapshot(candidate)) {
+            stopAuthLoading();
+            return;
+          }
+          if (automatic) switchTab('docs');
           showSnilsStep();
           setErrorMessage(response.snilsError === 'invalid' ? 'Неверный СНИЛС.' : 'Для входа введите СНИЛС.', 'warning', attemptSessionId);
           return;
