@@ -150,9 +150,6 @@ function getLogSheet() {
     }
   }
 
-  return sheet;
-}
-
   try {
     normalizeExistingLogSingleValueColumns_(sheet);
   } catch (error) {
