@@ -964,7 +964,7 @@
   }
 
   let currentDocsRow = { header: [], serverRow: [], sourceRowIndex: null, colors: [], fileStates: [], attachmentUploads: {}, draftValues: {}, draftKey: '' };
-  let documentDraftSaveTimer = null;
+  const documentDraftSaveTimers = new Map();
 
   loadEditConfig().catch(() => {});
 
@@ -1006,18 +1006,36 @@
     } catch (_) {}
   }
 
+  function flushDocumentDraftSave(draftKey) {
+    if (!draftKey) return;
+    const pending = documentDraftSaveTimers.get(draftKey);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    documentDraftSaveTimers.delete(draftKey);
+    writeDocumentDraft(draftKey, pending.draftValues);
+  }
+
+  function flushAllDocumentDraftSaves() {
+    [...documentDraftSaveTimers.keys()].forEach(flushDocumentDraftSave);
+  }
+
   function writeCurrentDocumentDraft(docsRow = currentDocsRow) {
+    flushDocumentDraftSave(docsRow.draftKey);
     writeDocumentDraft(docsRow.draftKey, docsRow.draftValues);
   }
 
   function scheduleDocumentDraftSave(docsRow = currentDocsRow) {
-    if (documentDraftSaveTimer) clearTimeout(documentDraftSaveTimer);
     const draftKey = docsRow.draftKey;
+    if (!draftKey) return;
+    flushDocumentDraftSave(draftKey);
     const draftValues = { ...docsRow.draftValues };
-    documentDraftSaveTimer = setTimeout(() => {
-      documentDraftSaveTimer = null;
+    const timer = setTimeout(() => {
+      const pending = documentDraftSaveTimers.get(draftKey);
+      if (!pending || pending.timer !== timer) return;
+      documentDraftSaveTimers.delete(draftKey);
       writeDocumentDraft(draftKey, draftValues);
     }, DOCUMENT_DRAFT_SAVE_DEBOUNCE_MS);
+    documentDraftSaveTimers.set(draftKey, { timer, draftValues });
   }
 
   function setDocumentDraftValue(colIndex, value, docsRow = currentDocsRow) {
@@ -1038,10 +1056,6 @@
     const columnName = docsRow.header[colIndex];
     if (!columnName) return;
     delete docsRow.draftValues[columnName];
-    if (documentDraftSaveTimer) {
-      clearTimeout(documentDraftSaveTimer);
-      documentDraftSaveTimer = null;
-    }
     writeCurrentDocumentDraft(docsRow);
   }
 
@@ -1049,20 +1063,14 @@
     const nextDraftKey = getDocumentDraftKey();
     if (!previousDraftKey || previousDraftKey === nextDraftKey) return;
 
-    if (documentDraftSaveTimer) {
-      clearTimeout(documentDraftSaveTimer);
-      documentDraftSaveTimer = null;
-    }
+    flushDocumentDraftSave(previousDraftKey);
     writeDocumentDraft(previousDraftKey, {});
     currentDocsRow.draftKey = nextDraftKey;
     writeCurrentDocumentDraft();
   }
 
   window.addEventListener('pagehide', () => {
-    if (documentDraftSaveTimer) {
-      clearTimeout(documentDraftSaveTimer);
-      documentDraftSaveTimer = null;
-    }
+    flushAllDocumentDraftSaves();
     writeCurrentDocumentDraft();
   });
 
@@ -1495,11 +1503,8 @@
     currentAuthSession = null;
     localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
     clearTrainingFillAccessCache();
-    if (documentDraftSaveTimer) {
-      clearTimeout(documentDraftSaveTimer);
-      documentDraftSaveTimer = null;
-      writeCurrentDocumentDraft();
-    }
+    flushAllDocumentDraftSaves();
+    writeCurrentDocumentDraft();
     currentDocsRow = {
       header: [], serverRow: [], sourceRowIndex: null, colors: [],
       fileStates: [], attachmentUploads: {}, draftValues: {}, draftKey: ''
@@ -1606,11 +1611,8 @@
           // Перед сменой документов скрываем старую карточку: новый пользователь
           // не должен выполнять операции с её DOM под своими реквизитами.
           if (currentAuthSession && previousIdentityKey !== nextIdentityKey) {
-            if (documentDraftSaveTimer) {
-              clearTimeout(documentDraftSaveTimer);
-              documentDraftSaveTimer = null;
-              writeCurrentDocumentDraft();
-            }
+            flushAllDocumentDraftSaves();
+            writeCurrentDocumentDraft();
             currentDocsRow = {
               header: [], serverRow: [], sourceRowIndex: null, colors: [],
               fileStates: [], attachmentUploads: {}, draftValues: {}, draftKey: ''
@@ -1898,11 +1900,8 @@
     }
     if (!currentAuthSession || currentAuthSession.sessionToken !== expectedSessionToken) return;
 
-    if (documentDraftSaveTimer) {
-      clearTimeout(documentDraftSaveTimer);
-      documentDraftSaveTimer = null;
-      writeCurrentDocumentDraft();
-    }
+    flushAllDocumentDraftSaves();
+    writeCurrentDocumentDraft();
 
     const header = response.header;
     const serverRow = response.row;
@@ -2490,10 +2489,6 @@
         if (!localDraftSaved && input.value !== valueBeforeEdit) {
           localDraftSaved = true;
           setDocumentDraftValue(colIndex, input.value, docsRowSnapshot);
-          if (documentDraftSaveTimer) {
-            clearTimeout(documentDraftSaveTimer);
-            documentDraftSaveTimer = null;
-          }
           writeCurrentDocumentDraft(docsRowSnapshot);
           logLocalDataClient(`Локально сохранено: ${getLogFieldName(columnName)} → ${input.value}`, editAuthSnapshot.logSessionId);
         }
