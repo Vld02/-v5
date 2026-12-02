@@ -1477,6 +1477,7 @@
 
   async function loginDocs(options = {}) {
     const automatic = options.automatic === true;
+    const requestId = ++authRequestSequence;
     dom.error.textContent = '';
     stopAuthLoading();
 
@@ -1496,8 +1497,15 @@
       return;
     }
 
-    const requestId = ++authRequestSequence;
-    const attemptSessionId = createLogSessionId();
+    const candidateIdentityKey = getLogIdentityKey(loginVal, passwordForServer);
+    const currentIdentityKey = currentAuthSession
+      ? getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate)
+      : '';
+    // Повторная проверка текущего пользователя остаётся в его журнале.
+    // Проверка другого кандидата получает отдельный журнал до успешного входа.
+    const attemptSessionId = currentAuthSession && candidateIdentityKey === currentIdentityKey
+      ? LOG_SESSION_ID
+      : createLogSessionId();
     const candidate = { login: loginVal, password: passwordForServer, snils: snilsFormatted, snilsVisible, adminFio };
 
     const clientInfo = await getClientInfo();
@@ -1682,6 +1690,7 @@
 
   function clearTrainingFillAccessCache() {
     localStorage.removeItem(TRAINING_FILL_ACCESS_STORAGE_KEY);
+    if (currentAuthSession) currentAuthSession.canFillTraining = false;
     setAttendanceEntryPanelVisible(false);
   }
 
@@ -1704,25 +1713,9 @@
     return record.allowed;
   }
 
-  function clearSavedAuthentication() {
-    localStorage.removeItem(AUTH_STORAGE_KEYS.savedLogin);
-    localStorage.removeItem(AUTH_STORAGE_KEYS.savedDate);
-    localStorage.removeItem(AUTH_STORAGE_KEYS.savedSnils);
-    localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
-  }
-
-  function startNewLogSessionForIdentity(login, birthDate, attemptSessionId) {
-    const nextIdentityKey = getLogIdentityKey(login, birthDate);
-    if (nextIdentityKey === LOG_SESSION_IDENTITY_KEY) return false;
-    LOG_SESSION_ID = attemptSessionId || createLogSessionId();
-    LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
-    return true;
-  }
-
   // Все события журнала проходят через одну очередь.
   // Это сохраняет порядок поступления событий на сервер.
   let logQueue = Promise.resolve();
-  let initialPageOpenPromise = Promise.resolve();
 
   function enqueueLog(task) {
     const run = logQueue.then(() => task());
@@ -1811,7 +1804,7 @@
     // Панель может появиться сразу по кэшу предыдущей успешной проверки,
     // но серверная авторизация ниже обязательно перепроверит актуальные права.
     applyCachedTrainingFillAccess();
-    initialPageOpenPromise = logInitialPageOpen();
+    logInitialPageOpen();
     if (savedLogin && savedDate) loginDocs({ automatic: true });
   });
 
