@@ -123,7 +123,9 @@ const GENERAL_CLIENT_CONFIG = Object.freeze({
     // Скорость анимации загрузки при входе:
     authLoadingAnimationMs: 450,
     // Пауза перед закрытием списка подсказок, миллисекунд:
-    suggestionBlurDelayMs: 120
+    suggestionBlurDelayMs: 120,
+    // Задержка перед возвратом увеличенного изображения справки после ухода курсора, миллисекунд:
+    fieldHelpImageResetDelayMs: 2000
   }),
   // Общие ссылки сайта:
   urls: Object.freeze({
