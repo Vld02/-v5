@@ -2605,6 +2605,7 @@
     try { authSnapshot = getCurrentAuthCredentials(); }
     catch (error) { showToast(error.message, 'error'); return; }
     const docsRowSnapshot = currentDocsRow;
+    const fieldRule = getFieldEditRule(columnName);
 
     logUserActionClient(`Нажал: Прикрепить файл — ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
     const openFileSelector = () => {
@@ -2634,6 +2635,22 @@
           form.remove();
           return;
         }
+        // Срок может истечь, пока открыто системное окно выбора файла.
+        // Повторно проверяем пометку непосредственно перед отправкой.
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) {
+          form.remove();
+          return;
+        }
+        const activeAdminFio = getActiveDocumentAthleteAdminFio(authSnapshot.adminFio);
+        if (fieldRule.editable === 'admin' && !activeAdminFio) {
+          form.remove();
+          const resultCell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
+          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+          showToast('Срок административного доступа истёк. Войдите через администратора заново.', 'warning');
+          return;
+        }
+        const adminFioInput = form.querySelector('input[name="adminFio"]');
+        if (adminFioInput) adminFioInput.value = activeAdminFio;
         if (!docsRowSnapshot.attachmentUploads) docsRowSnapshot.attachmentUploads = {};
         docsRowSnapshot.attachmentUploads[colIndex] = true;
         const cell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
