@@ -937,7 +937,8 @@
         try {
           localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify({
             identityKey,
-            allowed: currentAuthSession.canFillTraining
+            allowed: currentAuthSession.canFillTraining,
+            serverAllowed: currentAuthSession.serverCanFillTraining === true
           }));
         } catch (_error) {}
       }
@@ -1357,7 +1358,8 @@
     LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
     const permissionRecord = {
       identityKey: nextIdentityKey,
-      allowed: currentAuthSession.canFillTraining === true
+      allowed: currentAuthSession.canFillTraining === true,
+      serverAllowed: currentAuthSession.serverCanFillTraining === true
     };
     try { localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify(permissionRecord)); } catch (_error) {}
     setAttendanceEntryPanelVisible(permissionRecord.allowed);
@@ -2069,7 +2071,8 @@
           try {
             localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify({
               identityKey,
-              allowed: currentAuthSession.canFillTraining
+              allowed: currentAuthSession.canFillTraining,
+              serverAllowed: currentAuthSession.serverCanFillTraining
             }));
           } catch (_error) {}
           setAttendanceEntryPanelVisible(currentAuthSession.canFillTraining);
@@ -2115,10 +2118,15 @@
     const record = readTrainingFillAccessCache();
     const savedIdentity = getSavedAuthIdentity();
     const currentIdentityKey = getLogIdentityKey(savedIdentity.fio, savedIdentity.birthDate);
-    const cachedAllowed = Boolean(record && record.allowed === true && currentIdentityKey
+    const cacheMatchesIdentity = Boolean(record && currentIdentityKey
       && record.identityKey === currentIdentityKey);
+    // Старые записи кэша содержат только allowed; до добавления admin override
+    // это значение означало исключительно серверное разрешение.
+    const cachedServerAllowed = Boolean(cacheMatchesIdentity && (
+      typeof record.serverAllowed === 'boolean' ? record.serverAllowed : record.allowed === true
+    ));
     const adminAllowed = Boolean(getDocumentAthleteAdminFioForIdentity(savedIdentity));
-    const allowed = cachedAllowed || adminAllowed;
+    const allowed = cachedServerAllowed || adminAllowed;
     setAttendanceEntryPanelVisible(allowed);
     return allowed;
   }
@@ -2142,7 +2150,11 @@
     currentAuthSession.serverCanFillTraining = Boolean(response && response.canFillTraining === true);
     const adminAllowed = Boolean(getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio));
     currentAuthSession.canFillTraining = currentAuthSession.serverCanFillTraining || adminAllowed;
-    const record = { identityKey, allowed: currentAuthSession.canFillTraining };
+    const record = {
+      identityKey,
+      allowed: currentAuthSession.canFillTraining,
+      serverAllowed: currentAuthSession.serverCanFillTraining
+    };
     try {
       localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify(record));
     } catch (_error) {}
@@ -4500,6 +4512,13 @@
   const hasCachedTrainingHistory = restoreTrainingHistoryCache();
   loadTrainingHistory(hasCachedTrainingHistory);
   async function openAttendanceForm() {
+    const accessAllowed = currentAuthSession
+      ? updateTrainingFillAccessFromAuth({ canFillTraining: currentAuthSession.serverCanFillTraining === true })
+      : applyCachedTrainingFillAccess();
+    if (!accessAllowed) {
+      showAttendanceNotice('Доступ к отметкам тренировок отсутствует или срок административного доступа истёк.');
+      return;
+    }
     if (debounceTimer) {
       clearTimeout(debounceTimer);
       debounceTimer = null;
