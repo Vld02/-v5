@@ -2646,7 +2646,7 @@
           form.remove();
           const resultCell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
           if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-          showToast('Срок административного доступа истёк. Войдите через администратора заново.', 'warning');
+          showToast('Срок административного доступа истёк. Войдите через администратора заново.', 'error');
           return;
         }
         const adminFioInput = form.querySelector('input[name="adminFio"]');
