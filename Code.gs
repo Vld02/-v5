@@ -1523,10 +1523,16 @@ function isValidRuDate_(value) {
   return day <= daysInMonth;
 }
 
-function validateEditableFieldValue_(columnName, value) {
+function canEditDocumentField_(fieldConfig, adminFio = '') {
+  if (!fieldConfig) return false;
+  if (fieldConfig.editable === true) return true;
+  return fieldConfig.editable === 'admin' && Boolean(String(adminFio || '').trim());
+}
+
+function validateEditableFieldValue_(columnName, value, adminFio = '') {
   const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig) throw new Error('Поле не настроено для редактирования.');
-  if (fieldConfig.editable !== true) throw new Error('Изменение этого поля запрещено.');
+  if (!canEditDocumentField_(fieldConfig, adminFio)) throw new Error('Изменение этого поля запрещено.');
 
   const rule = EDIT_CONFIG.rules[fieldConfig.rule];
   if (!rule) throw new Error('Для поля не найдено правило проверки.');
@@ -1609,10 +1615,11 @@ function runFieldOnSaveAction_(fieldConfig, sheet, header, rowIndex, historyTime
  * @param {string} snils
  * @param {string} columnName
  * @param {string} value
+ * @param {string} [adminFio] Локальная пометка администратора выбранной записи.
  * @returns {{ok:boolean}}
  */
-function updateResultCell(login, password, snils, columnName, value) {
-  const validation = validateEditableFieldValue_(columnName, value);
+function updateResultCell(login, password, snils, columnName, value, adminFio = '') {
+  const validation = validateEditableFieldValue_(columnName, value, adminFio);
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
 
@@ -1763,14 +1770,14 @@ function movePreviousAttachmentToTrash_(value) {
  * Загружает файл для FILE-поля и сохраняет его URL в той же ячейке.
  * Это делает состояние файла частью данных строки; обычное текстовое
  * сохранение после загрузки не требуется.
- * @param {{login:string,password:string,snils:string,columnName:string,attachmentFile:GoogleAppsScript.Base.Blob}} formData
+ * @param {{login:string,password:string,snils:string,adminFio?:string,columnName:string,attachmentFile:GoogleAppsScript.Base.Blob}} formData
  * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean}}}
  */
 function uploadDocumentAttachment(formData) {
   const payload = formData || {};
   const columnName = String(payload.columnName || '');
   const fieldConfig = getDocumentFieldConfig_(columnName);
-  if (!fieldConfig || fieldConfig.rule !== 'FILE' || fieldConfig.editable !== true) {
+  if (!fieldConfig || fieldConfig.rule !== 'FILE' || !canEditDocumentField_(fieldConfig, payload.adminFio)) {
     throw new Error('Для этого поля прикрепление файла не настроено.');
   }
 
