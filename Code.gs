@@ -1806,7 +1806,7 @@ function revokeExistingAttachmentLinkSharing() {
  * @returns {{fileName:string,mimeType:string,base64:string}}
  */
 function getDocumentAttachmentContent(login, password, snils, columnName) {
-  const fieldConfig = EDIT_CONFIG.fields[String(columnName || '')];
+  const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'FILE') throw new Error('Для этого поля нет прикреплённого файла.');
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
