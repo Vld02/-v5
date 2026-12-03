@@ -2628,7 +2628,15 @@
     });
 
     dialog.addEventListener('click', function(event) {
-      if (event.target === dialog && dialog.open) dialog.close();
+      if (event.target === dialog) {
+        if (dialog.open) dialog.close();
+        return;
+      }
+
+      const zoom = fieldHelpZoom;
+      if (zoom && event.target !== zoom.image) {
+        resetFieldHelpImage(true);
+      }
     });
 
     dialog.addEventListener('close', function() {
@@ -2902,10 +2910,14 @@
     const zoom = fieldHelpZoom;
     if (!zoom || zoom.resetting || zoom.pointers.size > 0) return;
     if (zoom.timer) window.clearTimeout(zoom.timer);
+    const configuredDelayMs = Number(CLIENT_CONFIG.timings.fieldHelpImageResetDelayMs);
+    const delayMs = Number.isFinite(configuredDelayMs) && configuredDelayMs >= 0
+      ? configuredDelayMs
+      : 2000;
     zoom.timer = window.setTimeout(function() {
       zoom.timer = null;
       resetFieldHelpImage(false);
-    }, 3000);
+    }, delayMs);
   }
 
   function resetFieldHelpImage(immediate) {
