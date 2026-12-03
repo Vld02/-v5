@@ -2647,7 +2647,7 @@
     });
 
     image.addEventListener('load', function() {
-      imageFrame.hidden = false;
+      imageFrame.hidden = !image.getAttribute('src');
     });
     image.addEventListener('error', function() {
       imageFrame.hidden = true;
@@ -2704,6 +2704,7 @@
         };
         image.classList.add('is-dragging');
       } else if (event.pointerType === 'touch' && zoom.pointers.size >= 2) {
+        zoom.pinchStarted = true;
         zoom.pinch = getFieldHelpPinchSnapshot(zoom);
       }
     });
@@ -2741,9 +2742,11 @@
         }
       } else {
         zoom.pinch = null;
-        zoom.x += current.x - previous.x;
-        zoom.y += current.y - previous.y;
-        applyFieldHelpImageTransform(zoom);
+        if (zoom.pinchStarted) {
+          zoom.x += current.x - previous.x;
+          zoom.y += current.y - previous.y;
+          applyFieldHelpImageTransform(zoom);
+        }
       }
     });
 
@@ -2832,7 +2835,8 @@
       resetting: false,
       pointers: new Map(),
       drag: null,
-      pinch: null
+      pinch: null,
+      pinchStarted: false
     };
 
     fieldHelpZoom = zoom;
