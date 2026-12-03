@@ -21,22 +21,7 @@ function getClientConfigScript() {
       enrollmentYearOffset: EDIT_CONFIG.rules.YEAR.maxOffset
     },
     responsive: responsiveConfig,
-    documentSections: DOCUMENTS_CONFIG.client.documentSections,
-    documentTemplateUrls: Object.keys(DOCUMENTS_CONFIG.files).reduce((urls, fieldName) => {
-      const templateUrl = DOCUMENTS_CONFIG.files[fieldName].templateUrl;
-      if (templateUrl) urls[fieldName] = templateUrl;
-      return urls;
-    }, {}),
-    documentFieldLinks: Object.keys(DOCUMENTS_CONFIG.fieldLinks || {}).reduce((links, fieldName) => {
-      const fieldLink = DOCUMENTS_CONFIG.fieldLinks[fieldName] || {};
-      if (fieldLink.url) {
-        links[fieldName] = {
-          url: fieldLink.url,
-          label: fieldLink.label || 'Открыть ссылку'
-        };
-      }
-      return links;
-    }, {})
+    documentSections: DOCUMENTS_CONFIG.client.documentSections
   };
   return `window.CLIENT_CONFIG = ${JSON.stringify(clientConfig).replace(/</g, '\\u003c')};`;
 }
@@ -1819,8 +1804,10 @@ function uploadDocumentAttachment(formData) {
 
     const row = sheet.getRange(i + 2, 1, 1, lastCol).getValues()[0];
     const folderName = renderAttachmentTemplate_(DOCUMENTS_CONFIG.userFolder, header, row);
-    const fileTemplate = DOCUMENTS_CONFIG.files[columnName];
-    if (!fileTemplate) throw new Error(`Для FILE-поля «${columnName}» не настроен шаблон имени.`);
+    const fileTemplate = fieldConfig.file;
+    if (!fileTemplate || typeof fileTemplate.template !== 'string' || !fileTemplate.template) {
+      throw new Error(`Для FILE-поля «${columnName}» не настроен шаблон имени.`);
+    }
 
     const fileBaseName = renderAttachmentTemplate_(fileTemplate, header, row);
     const extension = getFileExtension_(file.getName());
