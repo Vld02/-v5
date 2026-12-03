@@ -831,6 +831,73 @@ function getDocumentFieldConfig_(columnName) {
 }
 
 /**
+ * Однократно приводит заголовки полей ИАС «Спорт» в листе «Результат».
+ *
+ * Запускать вручную после публикации обновления. Функция:
+ * - переименовывает старый заголовок ID без изменения значений столбца;
+ * - добавляет рядом пустой столбец регистрации, если его ещё нет;
+ * - выделяет заголовки жёлтым цветом, чтобы оба поля попали в интерфейс.
+ *
+ * Повторный запуск безопасен: существующие столбцы и их значения не дублируются.
+ * @returns {{idColumn:number,registrationColumn:number,renamed:boolean,created:boolean}}
+ */
+function migrateSportRegisterDocumentColumns() {
+  const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
+  if (!sheet) throw new Error('Лист «Результат» не найден.');
+
+  const lastCol = sheet.getLastColumn();
+  if (lastCol < 1) throw new Error('На листе «Результат» нет заголовков.');
+
+  const header = sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0]
+    .map(value => String(value || '').trim());
+  const oldIdName = 'ID номер МГФСО (С)';
+  const idName = 'ИАС «Спорт» ID (С)';
+  const registrationName = 'Регистрация ИАС «Спорт» ID (С)';
+
+  let oldIdIndex = header.indexOf(oldIdName);
+  let idIndex = header.indexOf(idName);
+  let registrationIndex = header.indexOf(registrationName);
+  let renamed = false;
+  let created = false;
+
+  if (oldIdIndex >= 0 && idIndex >= 0 && oldIdIndex !== idIndex) {
+    throw new Error('Найдены оба столбца ID: старый и новый. Автоматическое объединение не выполняется, чтобы не потерять данные.');
+  }
+
+  if (idIndex < 0 && oldIdIndex >= 0) {
+    idIndex = oldIdIndex;
+    sheet.getRange(1, idIndex + 1).setValue(idName).setBackground(CONFIG.YELLOW);
+    renamed = true;
+  } else if (idIndex >= 0) {
+    sheet.getRange(1, idIndex + 1).setBackground(CONFIG.YELLOW);
+  } else {
+    throw new Error('Не найден столбец «ID номер МГФСО (С)» или «ИАС «Спорт» ID (С)».');
+  }
+
+  if (registrationIndex < 0) {
+    sheet.insertColumnAfter(idIndex + 1);
+    registrationIndex = idIndex + 1;
+    sheet.getRange(1, registrationIndex + 1)
+      .setNumberFormat('@')
+      .setValue(registrationName)
+      .setBackground(CONFIG.YELLOW);
+    created = true;
+  } else {
+    if (registrationIndex !== idIndex + 1) {
+      throw new Error('Столбец «Регистрация ИАС «Спорт» ID (С)» уже существует, но находится не рядом с ID. Переместите его сразу после столбца ID вручную.');
+    }
+    sheet.getRange(1, registrationIndex + 1).setBackground(CONFIG.YELLOW);
+  }
+
+  return {
+    idColumn: idIndex + 1,
+    registrationColumn: registrationIndex + 1,
+    renamed,
+    created
+  };
+}
+
+/**
  * Собирает данные строки только по разрешенным колонкам.
  * @param {Array<*>} row Значения строки.
  * @param {string[]} header Заголовки.
