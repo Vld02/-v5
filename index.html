@@ -3320,7 +3320,7 @@
       openAttachmentFile(Number(fileOpenButton.dataset.colIndex));
       return;
     }
-    const btn = e.target.closest('.cell-edit-btn');
+    const btn = e.target.closest('.cell-edit-btn, .cell-help-trigger');
     if (!btn) return;
     const colIndex = Number(btn.dataset.colIndex);
     const rule = getFieldEditRule(currentDocsRow.header[colIndex]);
