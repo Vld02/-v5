@@ -856,6 +856,8 @@
   const AUTH_STORAGE_KEYS = CLIENT_CONFIG.storageKeys;
   const TRAINING_FILL_ACCESS_STORAGE_KEY = AUTH_STORAGE_KEYS.trainingFillAccess;
   const DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:expiresAt`;
+  const DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:version`;
+  const DOCUMENT_ATHLETE_DIRECTORY_VERSION = '1';
 
   // Поля формы — только кандидат на вход. Рабочие операции используют
   // исключительно данные отдельной, успешно подтверждённой сессии.
@@ -879,6 +881,7 @@
 
   function clearExpiredDocumentAthleteDirectory() {
     const raw = localStorage.getItem(AUTH_STORAGE_KEYS.documentAthletes);
+    const storedVersion = localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY);
     const expirationValue = localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY);
     let records = [];
     try { records = raw ? JSON.parse(raw) : []; } catch (_error) {}
@@ -889,34 +892,35 @@
     );
     const hasExpiration = expirationValue !== null;
     const expirationTime = Number(expirationValue);
-    // Старый справочник администратора не содержит срока действия —
-    // его административные записи очищаются при первом запуске этой версии.
-    const isLegacyAdminDirectory = hasAdminMarkedRecords && !hasExpiration;
+    // Старое хранилище очищается один раз целиком: в нём ещё нет метки версии
+    // и срока действия, поэтому нельзя надёжно отличить полный справочник от одиночных записей.
+    const isLegacyCache = storedVersion !== DOCUMENT_ATHLETE_DIRECTORY_VERSION && raw !== null;
     const isExpired = hasExpiration &&
       (!Number.isFinite(expirationTime) || expirationTime <= Date.now());
-    if (!isLegacyAdminDirectory && !isExpired) return false;
-
-    // Обычные записи без административной пометки не относятся к справочнику
-    // администратора и остаются в локальной памяти.
-    const remainingRecords = records.filter(item =>
-      !item || !String(item.adminFio || '').trim()
-    );
-    try {
-      if (remainingRecords.length) {
-        localStorage.setItem(AUTH_STORAGE_KEYS.documentAthletes, JSON.stringify(remainingRecords));
-      } else {
-        localStorage.removeItem(AUTH_STORAGE_KEYS.documentAthletes);
+    // Административные записи без срока действия считаются устаревшими.
+    const isUntrackedAdminDirectory = hasAdminMarkedRecords && !hasExpiration;
+    if (!isLegacyCache && !isExpired && !isUntrackedAdminDirectory) {
+      if (storedVersion !== DOCUMENT_ATHLETE_DIRECTORY_VERSION) {
+        localStorage.setItem(
+          DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
+          DOCUMENT_ATHLETE_DIRECTORY_VERSION
+        );
       }
-    } catch (_error) {
-      // Если частичную очистку сохранить не удалось, удаляем только справочник.
-      localStorage.removeItem(AUTH_STORAGE_KEYS.documentAthletes);
+      return false;
     }
+
+    // Удаляется только локальный справочник спортсменов и его срок действия.
+    // Реквизиты входа, черновики, посещаемость и остальные ключи не затрагиваются.
+    localStorage.removeItem(AUTH_STORAGE_KEYS.documentAthletes);
     localStorage.removeItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY);
+    localStorage.setItem(
+      DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
+      DOCUMENT_ATHLETE_DIRECTORY_VERSION
+    );
     selectedAthleteAdminFio = '';
     if (currentAuthSession) currentAuthSession.adminFio = '';
     return true;
   }
-
   function getActiveDocumentAthleteAdminFio(adminFio = '') {
     clearExpiredDocumentAthleteDirectory();
     const marker = String(adminFio || '').trim();
@@ -1445,6 +1449,7 @@
     const birthDate = toServerDate(String(identity.birthDate || ''));
     if (!fio || !birthDate) return;
 
+    const records = readDocumentAthletes();
     const record = {
       fio,
       birthDate,
@@ -1452,12 +1457,13 @@
       adminFio: getActiveDocumentAthleteAdminFio(adminFio || identity.adminFio)
     };
     const recordKey = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
-    const records = readDocumentAthletes().filter(item =>
+    const filteredRecords = records.filter(item =>
       normalizeAthleteSearchValue(item.fio) + '|' + item.birthDate !== recordKey
     );
-    records.push(record);
+    filteredRecords.push(record);
     try {
-      localStorage.setItem(AUTH_STORAGE_KEYS.documentAthletes, JSON.stringify(records));
+      localStorage.setItem(AUTH_STORAGE_KEYS.documentAthletes, JSON.stringify(filteredRecords));
+      localStorage.setItem(DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY, DOCUMENT_ATHLETE_DIRECTORY_VERSION);
     } catch (error) {
       console.warn('Не удалось сохранить локальный список спортсменов:', error);
     }
@@ -1493,6 +1499,10 @@
       localStorage.setItem(
         DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY,
         String(getDocumentAthleteDirectoryExpirationTime())
+      );
+      localStorage.setItem(
+        DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
+        DOCUMENT_ATHLETE_DIRECTORY_VERSION
       );
       return true;
     } catch (error) {
