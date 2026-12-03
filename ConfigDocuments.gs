@@ -221,7 +221,16 @@ const EDIT_CONFIG = Object.freeze({
     'ЗнЗвСШ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите заявление на зачисление в спортивную школу.', file: Object.freeze({ template: 'ЗнЗвСШ - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/0H75ijwxwDvXbQ' }) },
     'СнОПД (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на обработку персональных данных', file: Object.freeze({ template: 'СнОПД - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/vJwmv6RohxZt3Q' }) },
     'СнФиВ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на фото и видеосъемку', file: Object.freeze({ template: 'СнФиВ - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/8Z3eDlC8YjFCIg' }) },
-    'Фото (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан личного фото спортсмена', file: Object.freeze({ template: 'Фото - {Фамилия Имя Отчество (С)}' }) },
+    'Фото (С)': {
+      editable: true,
+      rule: 'FILE',
+      required: false,
+      isIdentityField: false,
+      description: 'Фотография спортсмена для документов.',
+      image: 'https://raw.githubusercontent.com/Vld02/-v5/main/%D0%A4%D0%BE%D1%82%D0%BE%20(%D0%A1).png',
+      instruction: 'Фотография должна соответствовать образцу:\n\n— формат — 35 × 45 мм;\n— расстояние от верхнего края фотографии до макушки — 5 ± 1 мм;\n— высота головы — не более 36 мм.\n\nСнимок должен быть анфас: голова прямо, лицо по центру, взгляд направлен в объектив. Фон — светлый и однотонный.',
+      file: Object.freeze({ template: 'Фото - {Фамилия Имя Отчество (С)}' })
+    },
 
     // ============================================================
     // ОТЕЦ (П)
