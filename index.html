@@ -2096,7 +2096,7 @@
     const templateUrl = typeof urls[headerTitle] === 'string' ? urls[headerTitle].trim() : '';
     if (!/^https:\/\/disk\.yandex\.ru\/i\/[A-Za-z0-9_-]+\/?$/.test(templateUrl)) return '';
 
-    return ` <a class="document-template-link" href="${escapeHtmlAttr(templateUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть шаблон документа">Шаблон ↗</a>`;
+    return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" href="${escapeHtmlAttr(templateUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть шаблон документа">Шаблон ↗</a>`;
   }
 
   async function showDocsResult(response, expectedSessionToken) {
@@ -2546,6 +2546,26 @@
       if (row && row.querySelector('.cell-title-help-actions, .cell-view-actions')) {
         row.classList.add('is-actions-active');
       }
+    }
+
+    // Переход к внешнему шаблону — тоже действие текущей авторизованной сессии.
+    // Ссылка остаётся обычным target="_blank": запись в журнал не блокирует открытие вкладки.
+    const templateLink = e.target.closest('.document-template-link');
+    if (templateLink) {
+      let authSnapshot = null;
+      try {
+        authSnapshot = getCurrentAuthCredentials();
+      } catch (error) {
+        // Не мешаем открыть публичный шаблон, даже если активная сессия уже недоступна.
+      }
+      const columnName = String(templateLink.dataset.documentColumn || '').trim();
+      if (authSnapshot && authSnapshot.logSessionId && columnName) {
+        logUserActionClient(
+          `Нажал: Открыть шаблон документа — ${getLogFieldName(columnName)}`,
+          authSnapshot.logSessionId
+        );
+      }
+      return;
     }
 
     const fileOpenButton = e.target.closest('.file-open-btn');
