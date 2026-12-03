@@ -100,8 +100,10 @@ const EDIT_CONFIG = Object.freeze({
    ключ и подберите rule из полного списка выше.
 
    ПАРАМЕТРЫ КАЖДОЙ СТРОКИ:
-   - editable: true — пользователь может сохранить значение; false — поле
-     показывается, но сервер запрещает его изменение.
+   - editable: true — любой авторизованный пользователь может сохранить значение;
+     false — поле показывается, но редактирование запрещено;
+     'admin' — редактирование разрешено, если у выбранной записи есть непустая
+     локальная пометка adminFio, полученная из справочника администратора.
    - rule: один из TEXT, SUGGEST_TEXT, FULL_NAME_RU, YEAR, CLASS_COURSE,
      RU_UPPER_LETTER, PHONE_RU, EMAIL, CERTIFICATE_RU, DATE_RU, SNILS,
      PASSPORT_RU, PASSPORT_DIVISION_CODE, MED_POLICY_NUMBER, MGFSO_ID, FILE.
