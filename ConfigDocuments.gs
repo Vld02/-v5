@@ -10,53 +10,6 @@ const DOCUMENTS_CONFIG = Object.freeze({
   userFolder: Object.freeze({
     template: '{Фамилия Имя Отчество (С)} - {Дата рождения (С)} - {Год набора (С)}'
   }),
-  // Настройки отдельных файлов:
-  files: Object.freeze({
-    'Свидетельство: скан (С)': Object.freeze({ template: 'Свидетельство - {Фамилия Имя Отчество (С)}' }),
-    'Паспорт: скан (С)': Object.freeze({ template: 'Паспорт (С) - {Фамилия Имя Отчество (С)}' }),
-    'СНИЛС: Скан (С)': Object.freeze({ template: 'СНИЛС - {Фамилия Имя Отчество (С)}' }),
-    'Полис: Скан (С)': Object.freeze({ template: 'Полис - {Фамилия Имя Отчество (С)}' }),
-    'Страховка: Скан (С)': Object.freeze({ template: 'Страховка - до{Страховка: Действительна до (С)}' }),
-    'Мед допуск: Скан (С)': Object.freeze({ template: 'Мед допуск - до {Мед допуск до (С)} - {Фамилия Имя Отчество (С)}' }),
-    'РУСАДА: Скан (С)': Object.freeze({ template: 'РУСАДА - {Фамилия Имя Отчество (С)}' }),
-    'Паспорт: Скан (П)': Object.freeze({ template: 'Паспорт (П) - {Фамилия Имя Отчество (П)}' }),
-    'Паспорт: Скан (М)': Object.freeze({ template: 'Паспорт (М) - {Фамилия Имя Отчество (М)}' }),
-    'Паспорт: Скан (Д)': Object.freeze({ template: 'Паспорт (Д) - {Фамилия Имя Отчество (Д)}' }),
-    'СнОПД (С)': Object.freeze({
-      template: 'СнОПД - {Фамилия Имя Отчество (С)}',
-      templateUrl: 'https://disk.yandex.ru/i/vJwmv6RohxZt3Q'
-    }),
-    'СнФиВ (С)': Object.freeze({
-      template: 'СнФиВ - {Фамилия Имя Отчество (С)}',
-      templateUrl: 'https://disk.yandex.ru/i/8Z3eDlC8YjFCIg'
-    }),
-    'ЛКО (С)': Object.freeze({
-      template: 'ЛКО - {Фамилия Имя Отчество (С)}',
-      templateUrl: 'https://disk.yandex.ru/i/OyMC_fyXzb8d6Q'
-    }),
-    'ЗнЗвСШ (С)': Object.freeze({
-      template: 'ЗнЗвСШ - {Фамилия Имя Отчество (С)}',
-      templateUrl: 'https://disk.yandex.ru/i/0H75ijwxwDvXbQ'
-    }),
-    'Фото (С)': Object.freeze({ template: 'Фото - {Фамилия Имя Отчество (С)}' })
-    
-  }),
-  // Ссылки, показываемые рядом с названиями соответствующих полей.
-  // Они не меняют значение ячейки и открываются в отдельной вкладке.
-  fieldLinks: Object.freeze({
-    'ИАС «Спорт» ID (С)': Object.freeze({
-      url: 'https://sportregister.ru/authorizedperson/profile',
-      label: 'Профиль ИАС «Спорт»'
-    }),
-    'ID номер МГФСО (С)': Object.freeze({
-      url: 'https://sportregister.ru/authorizedperson/profile',
-      label: 'Профиль ИАС «Спорт»'
-    }),
-    'Регистрация ИАС «Спорт» ID (С)': Object.freeze({
-      url: 'https://sportregister.ru/',
-      label: 'sportregister.ru'
-    })
-  }),
   // Публичные настройки документов:
   client: Object.freeze({
     timings: Object.freeze({
@@ -165,6 +118,10 @@ const EDIT_CONFIG = Object.freeze({
      настройку поля во время переименования без потери совместимости.
    - displayTitle — название поля в интерфейсе, если оно отличается от заголовка
      столбца в таблице.
+   - file — только для rule: 'FILE': template задаёт имя загружаемого файла;
+     templateUrl (необязательно) задаёт ссылку на исходный шаблон документа.
+   - link — ссылка рядом с названием поля: url и отображаемая label. Для старого
+     заголовка из aliases используется та же настройка без дублирования.
    - onSave: 'UPDATE_SCHOOL_DATE' — после сохранения школы выполняет
      встроенное действие обновления даты школы. Не указывайте другое значение:
      других действий в коде нет.
@@ -199,20 +156,20 @@ const EDIT_CONFIG = Object.freeze({
     'Свидетельство: Серия, номер (С)': { editable: true, rule: 'CERTIFICATE_RU', required: false, isIdentityField: false, description: 'Необходимо для зачисления в спортивную школу МГФСО и для покупки билетов в поезд.', example: 'IV-АБ № 123456' },
     'Свидетельство: Кем выдан (С)': { editable: true, rule: 'SUGGEST_TEXT', required: false, isIdentityField: false, description: 'Орган, выдавший свидетельство о рождении. Необходимо для зачисления в спортивную школу МГФСО.', example: 'Укажите орган, выдавший свидетельство.', suggestions: { sourceSheet: 'Результат', sourceHeader: 'Свидетельство: Кем выдан (С)', startRow: 2 } },
     'Свидетельство: Когда выдан (С)': { editable: true, rule: 'DATE_RU', required: false, isIdentityField: false, description: 'Дата выдачи свидетельства о рождении. Необходима для зачисления в спортивную школу МГФСО.' },
-    'Свидетельство: скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан свидетельства о рождении.' },
+    'Свидетельство: скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан свидетельства о рождении.' , file: Object.freeze({ template: 'Свидетельство - {Фамилия Имя Отчество (С)}' }) },
 
     // Паспорт спортсмена
     'Паспорт: Серия, номер (С)': { editable: true, rule: 'PASSPORT_RU', required: false, isIdentityField: false, description: 'Необходимо для зачисления в спортивную школу МГФСО и для покупки билетов в поезд.', example: '12 34 567890' },
     'Паспорт: Кем выдан (С)': { editable: true, rule: 'SUGGEST_TEXT', required: false, isIdentityField: false, description: 'Произвольный текст с подсказками.', example: 'Значение из списка', suggestions: { sourceSheet: 'Результат', sourceHeader: 'Паспорт: Кем выдан (С)', startRow: 2 } },
     'Паспорт: Когда выдан (С)': { editable: true, rule: 'DATE_RU', required: false, isIdentityField: false, description: 'Дата выдачи паспорта. Необходима для зачисления в спортивную школу МГФСО.' },
     'Паспорт: Код подразделения (С)': { editable: true, rule: 'PASSPORT_DIVISION_CODE', required: false, isIdentityField: false, description: 'Код подразделения паспорта. Необходим для зачисления в спортивную школу МГФСО.', example: '123-456' },
-    'Паспорт: скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан паспорта занимающегося.' },
+    'Паспорт: скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан паспорта занимающегося.' , file: Object.freeze({ template: 'Паспорт (С) - {Фамилия Имя Отчество (С)}' }) },
 
     // СНИЛС и медицинский полис
-    'СНИЛС: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан СНИЛС.' },
+    'СНИЛС: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан СНИЛС.' , file: Object.freeze({ template: 'СНИЛС - {Фамилия Имя Отчество (С)}' }) },
     'Полис: Номер (С)': { editable: true, rule: 'MED_POLICY_NUMBER', required: false, isIdentityField: false, description: 'Номер медицинского полиса. Необходим для зачисления в спортивную школу МГФСО.', example: '1234 5678 9012 3456' },
     'Полис: Страховая компания (С)': { editable: true, rule: 'SUGGEST_TEXT', required: false, isIdentityField: false, description: 'Укажите страховую компанию по медицинскому полису. Необходимо для зачисления в спортивную школу МГФСО.', example: 'Название страховой компании', suggestions: { sourceSheet: 'Результат', sourceHeader: 'Полис: Страховая компания (С)', startRow: 2 } },
-    'Полис: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан медицинского полиса.' },
+    'Полис: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан медицинского полиса.' , file: Object.freeze({ template: 'Полис - {Фамилия Имя Отчество (С)}' }) },
 
     // Зачисление, ИАС «Спорт» и спортивный разряд
     'Дата зачисления в МГФСО (С)': { editable: true, rule: 'DATE_RU', required: false, isIdentityField: false, description: 'Дата зачисления в МГФСО.' },
@@ -224,13 +181,21 @@ const EDIT_CONFIG = Object.freeze({
       aliases: Object.freeze(['ID номер МГФСО (С)']),
       displayTitle: 'ИАС «Спорт» ID',
       description: 'ID спортсмена в электронной зачетной книжки спортсмена',
-      example: '1234567'
+      example: '1234567',
+      link: Object.freeze({
+        url: 'https://sportregister.ru/authorizedperson/profile',
+        label: 'Профиль ИАС «Спорт»'
+      })
     },
     'Регистрация ИАС «Спорт» ID (С)': {
       editable: false,
       rule: 'TEXT',
       required: false,
-      isIdentityField: false
+      isIdentityField: false,
+      link: Object.freeze({
+        url: 'https://sportregister.ru/',
+        label: 'sportregister.ru'
+      })
     },
     'Разряд (С)': { editable: true, rule: 'SUGGEST_TEXT', required: false, isIdentityField: false, description: 'Произвольный текст с подсказками.', example: 'Значение из списка', suggestions: { sourceSheet: 'Списки данных', sourceHeader: 'Список разрядов', startRow: 2 } },
     'Дата получения разряда (С)': { editable: true, rule: 'DATE_RU', required: false, isIdentityField: false, description: 'Дата получения спортивного разряда.' },
@@ -238,20 +203,20 @@ const EDIT_CONFIG = Object.freeze({
     // Страхование
     'Страховка: Действительна до (С)': { editable: true, rule: 'DATE_RU', required: false, isIdentityField: false, description: 'Дата, до которой действует страховка.' },
     'Страховка: Номер и компаия (С)': { editable: true, rule: 'TEXT', required: false, isIdentityField: false, description: 'Номер и название страховой компании.' },
-    'Страховка: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан страховки.' },
+    'Страховка: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан страховки.' , file: Object.freeze({ template: 'Страховка - до{Страховка: Действительна до (С)}' }) },
 
     // Медицинский допуск и РУСАДА
     'Мед допуск до (С)': { editable: true, rule: 'DATE_RU', required: false, isIdentityField: false, description: 'Дата, до которой действует медицинский допуск.' },
-    'Мед допуск: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан медицинского допуска.' },
+    'Мед допуск: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан медицинского допуска.' , file: Object.freeze({ template: 'Мед допуск - до {Мед допуск до (С)} - {Фамилия Имя Отчество (С)}' }) },
     'РУСАДА (С)': { editable: true, rule: 'YEAR', required: false, isIdentityField: false, description: 'Год прохождения РУСАДА.' },
-    'РУСАДА: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан документа РУСАДА.' },
+    'РУСАДА: Скан (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан документа РУСАДА.' , file: Object.freeze({ template: 'РУСАДА - {Фамилия Имя Отчество (С)}' }) },
 
     // Прочие документы и фото
-    'ЛКО (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан личной карточки обучающегося.' },
-    'ЗнЗвСШ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите заявление на зачисление в спортивную школу.' },
-    'СнОПД (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на обработку персональных данных' },
-    'СнФиВ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на фото и видеосъемку' },
-    'Фото (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан личного фото спортсмена' },
+    'ЛКО (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан личной карточки обучающегося.' , file: Object.freeze({ template: 'ЛКО - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/OyMC_fyXzb8d6Q' }) },
+    'ЗнЗвСШ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите заявление на зачисление в спортивную школу.' , file: Object.freeze({ template: 'ЗнЗвСШ - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/0H75ijwxwDvXbQ' }) },
+    'СнОПД (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на обработку персональных данных' , file: Object.freeze({ template: 'СнОПД - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/vJwmv6RohxZt3Q' }) },
+    'СнФиВ (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан Согласия на фото и видеосъемку' , file: Object.freeze({ template: 'СнФиВ - {Фамилия Имя Отчество (С)}', templateUrl: 'https://disk.yandex.ru/i/8Z3eDlC8YjFCIg' }) },
+    'Фото (С)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан личного фото спортсмена' , file: Object.freeze({ template: 'Фото - {Фамилия Имя Отчество (С)}' }) },
 
     // ============================================================
     // ОТЕЦ (П)
@@ -268,7 +233,7 @@ const EDIT_CONFIG = Object.freeze({
     'Паспорт: Когда выдан (П)': { editable: true, rule: 'DATE_RU', required: false, isIdentityField: false, description: 'Дата выдачи паспорта отца. Необходима для зачисления в спортивную школу МГФСО.' },
     'Паспорт: Прописка (П)': { editable: true, rule: 'TEXT', required: false, isIdentityField: false, description: 'Адрес регистрации (прописка) отца. Необходим для зачисления в спортивную школу МГФСО.', example: 'г. Москва, ул. Халтуринская, д. 6, кв. 1' },
     'Паспорт: Код подразделения (П)': { editable: true, rule: 'PASSPORT_DIVISION_CODE', required: false, isIdentityField: false, description: 'Код подразделения паспорта отца. Необходим для зачисления в спортивную школу МГФСО.', example: '123-456' },
-    'Паспорт: Скан (П)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан паспорта отца.' },
+    'Паспорт: Скан (П)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан паспорта отца.' , file: Object.freeze({ template: 'Паспорт (П) - {Фамилия Имя Отчество (П)}' }) },
 
     // Автомобиль
     'Марка автомобиля (П)': { editable: true, rule: 'TEXT', required: false, isIdentityField: false, description: 'Необязательно. Нужна для оформления пропуска на спортивные объекты.' },
@@ -289,7 +254,7 @@ const EDIT_CONFIG = Object.freeze({
     'Паспорт: Когда выдан (М)': { editable: true, rule: 'DATE_RU', required: false, isIdentityField: false, description: 'Дата выдачи паспорта матери. Необходима для зачисления в спортивную школу МГФСО.' },
     'Паспорт: Прописка (М)': { editable: true, rule: 'TEXT', required: false, isIdentityField: false, description: 'Адрес регистрации (прописка) матери. Необходим для зачисления в спортивную школу МГФСО.', example: 'г. Москва, ул. Халтуринская, д. 6, кв. 1' },
     'Паспорт: Код подразделения (М)': { editable: true, rule: 'PASSPORT_DIVISION_CODE', required: false, isIdentityField: false, description: 'Код подразделения паспорта матери. Необходим для зачисления в спортивную школу МГФСО.', example: '123-456' },
-    'Паспорт: Скан (М)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан паспорта матери.' },
+    'Паспорт: Скан (М)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан паспорта матери.' , file: Object.freeze({ template: 'Паспорт (М) - {Фамилия Имя Отчество (М)}' }) },
 
     // Автомобиль
     'Марка автомобиля (М)': { editable: true, rule: 'TEXT', required: false, isIdentityField: false, description: 'Необязательно. Нужна для оформления пропуска на спортивные объекты.' },
@@ -310,7 +275,7 @@ const EDIT_CONFIG = Object.freeze({
     'Паспорт: Когда выдан (Д)': { editable: true, rule: 'DATE_RU', required: false, isIdentityField: false, description: 'Дата выдачи паспорта другого законного представителя. Необходима для зачисления в спортивную школу МГФСО.' },
     'Паспорт: Прописка (Д)': { editable: true, rule: 'TEXT', required: false, isIdentityField: false, description: 'Адрес регистрации (прописка) другого законного представителя. Необходим для зачисления в спортивную школу МГФСО.', example: 'г. Москва, ул. Халтуринская, д. 6, кв. 1' },
     'Паспорт: Код подразделения (Д)': { editable: true, rule: 'PASSPORT_DIVISION_CODE', required: false, isIdentityField: false, description: 'Код подразделения паспорта другого законного представителя. Необходим для зачисления в спортивную школу МГФСО.', example: '123-456' },
-    'Паспорт: Скан (Д)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан паспорта другого законного представителя.' },
+    'Паспорт: Скан (Д)': { editable: true, rule: 'FILE', required: false, isIdentityField: false, description: 'Загрузите скан паспорта другого законного представителя.' , file: Object.freeze({ template: 'Паспорт (Д) - {Фамилия Имя Отчество (Д)}' }) },
 
     // Автомобиль
     'Марка автомобиля (Д)': { editable: true, rule: 'TEXT', required: false, isIdentityField: false, description: 'Необязательно. Нужна для оформления пропуска на спортивные объекты.' },
