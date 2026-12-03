@@ -3045,8 +3045,8 @@
         renderSuggestionList();
       });
       input.addEventListener('keydown', event => {
-        const items = [...cell.querySelectorAll('.cell-suggest-item')];
-        const listIsOpen = Boolean(cell.querySelector('.cell-suggest-list'));
+        const items = suggestionList ? [...suggestionList.querySelectorAll('.cell-suggest-item')] : [];
+        const listIsOpen = Boolean(suggestionList && suggestionList.isConnected);
         if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && items.length) {
           event.preventDefault();
           activeSuggestionIndex = event.key === 'ArrowDown'
@@ -3069,12 +3069,12 @@
         }
         if (event.key !== 'Enter') return;
         event.preventDefault();
-        if (listIsOpen) {
-          if (activeSuggestionIndex >= 0 && items[activeSuggestionIndex]) {
-            applySuggestion(items[activeSuggestionIndex].textContent || '');
-          }
+        if (listIsOpen && items.length) {
+          const selectedIndex = activeSuggestionIndex >= 0 ? activeSuggestionIndex : 0;
+          applySuggestion(items[selectedIndex].textContent || '');
           return;
         }
+        if (listIsOpen) closeSuggestionList();
         input.blur();
         setTimeout(() => {
           const saveBtn = cell.querySelector('.cell-edit-btn[data-mode="save"]');
