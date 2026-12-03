@@ -866,16 +866,20 @@
   let selectedAthleteAdminFio = '';
 
   function getDocumentAthleteDirectoryExpirationTime(baseDate = new Date()) {
+    const retentionMonths = Number(CLIENT_CONFIG.storageRetention.documentAthleteDirectoryMonths);
+    if (!Number.isInteger(retentionMonths) || retentionMonths < 1) {
+      throw new Error('Некорректный срок хранения локального справочника спортсменов.');
+    }
     const expirationDate = new Date(baseDate.getTime());
     const originalDay = expirationDate.getDate();
     expirationDate.setDate(1);
-    expirationDate.setMonth(expirationDate.getMonth() + 1);
-    const lastDayOfNextMonth = new Date(
+    expirationDate.setMonth(expirationDate.getMonth() + retentionMonths);
+    const lastDayOfRetentionMonth = new Date(
       expirationDate.getFullYear(),
       expirationDate.getMonth() + 1,
       0
     ).getDate();
-    expirationDate.setDate(Math.min(originalDay, lastDayOfNextMonth));
+    expirationDate.setDate(Math.min(originalDay, lastDayOfRetentionMonth));
     return expirationDate.getTime();
   }
 
@@ -922,7 +926,23 @@
       );
     } catch (_error) {}
     selectedAthleteAdminFio = '';
-    if (currentAuthSession) currentAuthSession.adminFio = '';
+    if (currentAuthSession) {
+      currentAuthSession.adminFio = '';
+      currentAuthSession.canFillTraining = currentAuthSession.serverCanFillTraining === true;
+      const identityKey = getLogIdentityKey(
+        currentAuthSession.identity.fio,
+        currentAuthSession.identity.birthDate
+      );
+      if (identityKey) {
+        try {
+          localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify({
+            identityKey,
+            allowed: currentAuthSession.canFillTraining
+          }));
+        } catch (_error) {}
+      }
+      setAttendanceEntryPanelVisible(currentAuthSession.canFillTraining);
+    }
     return true;
   }
   function getActiveDocumentAthleteAdminFio(adminFio = '') {
@@ -1323,8 +1343,10 @@
 
     if (!identity.fio || !identity.birthDate) return false;
     if (typeof response.canFillTraining === 'boolean') {
-      currentAuthSession.canFillTraining = response.canFillTraining;
+      currentAuthSession.serverCanFillTraining = response.canFillTraining === true;
     }
+    const adminAllowed = Boolean(getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio));
+    currentAuthSession.canFillTraining = currentAuthSession.serverCanFillTraining === true || adminAllowed;
     currentAuthSession.generation += 1;
     saveAuthInputs(identity.fio, identity.birthDate, formatSnilsInput(identity.snils || ''));
     // При изменении ФИО/даты/СНИЛС обновляем локальную запись, сохраняя
@@ -1449,6 +1471,16 @@
     } catch (_error) {
       return [];
     }
+  }
+
+  function getDocumentAthleteAdminFioForIdentity(identity) {
+    if (!identity || !identity.fio || !identity.birthDate) return '';
+    const identityKey = normalizeAthleteSearchValue(identity.fio) + '|' +
+      (toServerDate(identity.birthDate) || String(identity.birthDate).trim());
+    const record = readDocumentAthletes().find(item =>
+      normalizeAthleteSearchValue(item.fio) + '|' + item.birthDate === identityKey
+    );
+    return record ? getActiveDocumentAthleteAdminFio(record.adminFio) : '';
   }
 
   function saveConfirmedDocumentAthlete(identity, adminFio = '', previousIdentity = null) {
@@ -1941,7 +1973,8 @@
           identity,
           adminFio: sessionAdminFio,
           sourceRowIndex: response.sourceRowIndex || null,
-          canFillTraining: response.canFillTraining === true,
+          serverCanFillTraining: response.canFillTraining === true,
+          canFillTraining: response.canFillTraining === true || Boolean(sessionAdminFio),
           sessionToken: createLogSessionId(),
           generation: 0
         };
@@ -2029,7 +2062,9 @@
       .withSuccessHandler(response => {
         if (!isCurrentAuthSnapshotActive(authSnapshot)) return;
         if (response && !response.error && !response.requiresSnils && response.authIdentity) {
-          currentAuthSession.canFillTraining = response.canFillTraining === true;
+          currentAuthSession.serverCanFillTraining = response.canFillTraining === true;
+          const adminAllowed = Boolean(getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio));
+          currentAuthSession.canFillTraining = currentAuthSession.serverCanFillTraining || adminAllowed;
           const identityKey = getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate);
           try {
             localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify({
@@ -2049,7 +2084,7 @@
       .checkLogin(
         authSnapshot.login, authSnapshot.password,
         { silent: true, snilsVisible: true }, authSnapshot.snils,
-        authSnapshot.logSessionId, ''
+        authSnapshot.logSessionId, authSnapshot.adminFio
       );
   }
 
@@ -2080,8 +2115,10 @@
     const record = readTrainingFillAccessCache();
     const savedIdentity = getSavedAuthIdentity();
     const currentIdentityKey = getLogIdentityKey(savedIdentity.fio, savedIdentity.birthDate);
-    const allowed = Boolean(record && record.allowed === true && currentIdentityKey
+    const cachedAllowed = Boolean(record && record.allowed === true && currentIdentityKey
       && record.identityKey === currentIdentityKey);
+    const adminAllowed = Boolean(getDocumentAthleteAdminFioForIdentity(savedIdentity));
+    const allowed = cachedAllowed || adminAllowed;
     setAttendanceEntryPanelVisible(allowed);
     return allowed;
   }
@@ -2093,7 +2130,7 @@
   }
 
   function updateTrainingFillAccessFromAuth(response) {
-    if (!currentAuthSession || !currentAuthSession.identity || typeof response.canFillTraining !== 'boolean') {
+    if (!currentAuthSession || !currentAuthSession.identity) {
       clearTrainingFillAccessCache();
       return false;
     }
@@ -2102,7 +2139,9 @@
       clearTrainingFillAccessCache();
       return false;
     }
-    currentAuthSession.canFillTraining = response.canFillTraining === true;
+    currentAuthSession.serverCanFillTraining = Boolean(response && response.canFillTraining === true);
+    const adminAllowed = Boolean(getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio));
+    currentAuthSession.canFillTraining = currentAuthSession.serverCanFillTraining || adminAllowed;
     const record = { identityKey, allowed: currentAuthSession.canFillTraining };
     try {
       localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify(record));
