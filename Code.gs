@@ -864,6 +864,12 @@ function migrateSportRegisterDocumentColumns() {
     throw new Error('Найдены оба столбца ID: старый и новый. Автоматическое объединение не выполняется, чтобы не потерять данные.');
   }
 
+  const resolvedIdIndex = idIndex >= 0 ? idIndex : oldIdIndex;
+  if (registrationIndex >= 0 && resolvedIdIndex >= 0 &&
+      registrationIndex !== resolvedIdIndex + 1) {
+    throw new Error('Столбец «Регистрация ИАС «Спорт» ID (С)» уже существует, но находится не рядом с ID. Переместите его сразу после столбца ID вручную.');
+  }
+
   if (idIndex < 0 && oldIdIndex >= 0) {
     idIndex = oldIdIndex;
     sheet.getRange(1, idIndex + 1).setValue(idName).setBackground(CONFIG.YELLOW);
@@ -883,9 +889,6 @@ function migrateSportRegisterDocumentColumns() {
       .setBackground(CONFIG.YELLOW);
     created = true;
   } else {
-    if (registrationIndex !== idIndex + 1) {
-      throw new Error('Столбец «Регистрация ИАС «Спорт» ID (С)» уже существует, но находится не рядом с ID. Переместите его сразу после столбца ID вручную.');
-    }
     sheet.getRange(1, registrationIndex + 1).setBackground(CONFIG.YELLOW);
   }
 
