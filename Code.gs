@@ -554,6 +554,54 @@ function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
   }
 }
 
+/**
+ * Одним вызовом браузера фиксирует открытие сайта и выполняет автоматический вход.
+ * Запись открытия создаётся до проверки реквизитов и используется для её результата.
+ * @returns {Object}
+ */
+function openSiteAndCheckLogin(login, password, clientInfo = {}, snils = '', sessionId = '', adminFio = '') {
+  const hasCredentials = Boolean(String(login || '').trim() && String(password || '').trim());
+  logPageOpen({
+    login,
+    password,
+    snils,
+    adminFio,
+    clientInfo,
+    initialResult: hasCredentials
+      ? 'Автоматический вход запущен'
+      : 'Автоматический вход пропущен: не заполнены ФИО или дата рождения'
+  }, sessionId, true);
+
+  if (!hasCredentials) return { skipped: true };
+  return checkLogin(login, password, clientInfo, snils, sessionId, adminFio);
+}
+
+/**
+ * Дописывает IP в уже созданную строку сессии.
+ * Вызывается отдельно после фонового получения IP и не участвует в авторизации.
+ */
+function updateSessionLogIp(sessionId, ip) {
+  const normalizedSessionId = String(sessionId || '').trim();
+  const normalizedIp = String(ip || '').trim();
+  if (!normalizedSessionId || !normalizedIp) return false;
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return false;
+
+  try {
+    // Строка уже должна быть создана основным запросом. Здесь не запускаем
+    // полную подготовку/нормализацию журнала повторно.
+    const sheet = getSheet(CONFIG.LOG_SHEET_NAME, true);
+    if (!sheet) return false;
+    const rowIndex = findSessionLogRow_(sheet, normalizedSessionId);
+    if (rowIndex < 2) return false;
+    setLogSingleValueIfBlank_(sheet, rowIndex, 'IP', normalizedIp);
+    return true;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /** Логирует результат авторизации, но не silent-проверки. */
 function logAuthAttempt(payload = {}) {
   if (payload.clientInfo && payload.clientInfo.silent) return;
@@ -929,6 +977,10 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
     })
   };
 
+  // Конфигурация редактирования передаётся вместе с успешным входом,
+  // чтобы браузеру не требовался отдельный запрос getEditConfig().
+  if (options.includeEditConfig === true) response.editConfig = EDIT_CONFIG;
+
   // Полный справочник отправляется только после активной успешной авторизации
   // пользователя, чьё подтверждённое ФИО указано в конфигурации.
   if (options.includeAthleteDirectory === true && canLoadAthleteDirectory_(authIdentity.fio)) {
@@ -1025,7 +1077,8 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
       logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Удачный вход' });
       logStage('Совпадение найдено, данные строки загружены', startedAt);
       return prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
-          includeAthleteDirectory: clientInfo.silent !== true
+          includeAthleteDirectory: clientInfo.silent !== true,
+          includeEditConfig: clientInfo.silent !== true
         });
     }
   }
@@ -1098,7 +1151,8 @@ function verifySnils(login, password, snils, clientInfo = {}, sessionId = '', ad
         const logAdminFio = canLoadAthleteDirectory_(authenticatedFio) ? authenticatedFio : adminFio;
         logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Удачный вход без СНИЛС' });
         return prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
-          includeAthleteDirectory: clientInfo.silent !== true
+          includeAthleteDirectory: clientInfo.silent !== true,
+          includeEditConfig: clientInfo.silent !== true
         });
       }
 
@@ -1117,7 +1171,8 @@ function verifySnils(login, password, snils, clientInfo = {}, sessionId = '', ad
       logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Удачный вход по СНИЛС' });
       logStage('СНИЛС подтвержден, данные строки загружены', startedAt);
       return prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
-          includeAthleteDirectory: clientInfo.silent !== true
+          includeAthleteDirectory: clientInfo.silent !== true,
+          includeEditConfig: clientInfo.silent !== true
         });
     }
   }
