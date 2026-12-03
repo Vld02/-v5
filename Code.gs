@@ -531,26 +531,42 @@ function logLocalData(sessionId, localData) {
 
 /** Создаёт строку только для нового открытия сайта. */
 function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
+  const totalStartedAt = Date.now();
   const normalizedSessionId = String(sessionId || '').trim();
   if (!normalizedSessionId) return;
 
+  const lockStartedAt = Date.now();
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return;
+  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) {
+    logStage('Журнал открытия: не удалось получить блокировку', lockStartedAt);
+    return;
+  }
+  logStage('Журнал открытия: получение блокировки', lockStartedAt);
 
   try {
+    const sheetStartedAt = Date.now();
     const sheet = getLogSheet();
+    logStage('Журнал открытия: подготовка листа', sheetStartedAt);
     if (!sheet) return;
 
-    if (findSessionLogRow_(sheet, normalizedSessionId) >= 2) return;
+    const lookupStartedAt = Date.now();
+    const existingRow = findSessionLogRow_(sheet, normalizedSessionId);
+    logStage('Журнал открытия: поиск существующей строки', lookupStartedAt);
+    if (existingRow >= 2) return;
 
+    const appendStartedAt = Date.now();
     const rowIndex = appendSessionLogRow_(sheet, {
       ...payload,
       sessionId: normalizedSessionId
     }, addInitialEvent !== false);
+    logStage('Журнал открытия: создание строки', appendStartedAt);
 
+    const cacheStartedAt = Date.now();
     rememberSessionLogRow_(normalizedSessionId, rowIndex);
+    logStage('Журнал открытия: сохранение номера строки в кэш', cacheStartedAt);
   } finally {
     lock.releaseLock();
+    logStage('Журнал открытия: всё выполнение', totalStartedAt);
   }
 }
 
@@ -560,7 +576,10 @@ function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
  * @returns {Object}
  */
 function openSiteAndCheckLogin(login, password, clientInfo = {}, snils = '', sessionId = '', adminFio = '') {
+  const totalStartedAt = Date.now();
   const hasCredentials = Boolean(String(login || '').trim() && String(password || '').trim());
+
+  const openStartedAt = Date.now();
   logPageOpen({
     login,
     password,
@@ -571,9 +590,18 @@ function openSiteAndCheckLogin(login, password, clientInfo = {}, snils = '', ses
       ? 'Автоматический вход запущен'
       : 'Автоматический вход пропущен: не заполнены ФИО или дата рождения'
   }, sessionId, true);
+  logStage('Автоматический вход: запись открытия завершена', openStartedAt);
 
-  if (!hasCredentials) return { skipped: true };
-  return checkLogin(login, password, clientInfo, snils, sessionId, adminFio);
+  if (!hasCredentials) {
+    logStage('Автоматический вход: полное выполнение без проверки реквизитов', totalStartedAt);
+    return { skipped: true };
+  }
+
+  const authStartedAt = Date.now();
+  const response = checkLogin(login, password, clientInfo, snils, sessionId, adminFio);
+  logStage('Автоматический вход: проверка реквизитов и подготовка ответа', authStartedAt);
+  logStage('Автоматический вход: полное выполнение на сервере', totalStartedAt);
+  return response;
 }
 
 /**
@@ -606,24 +634,40 @@ function updateSessionLogIp(sessionId, ip) {
 function logAuthAttempt(payload = {}) {
   if (payload.clientInfo && payload.clientInfo.silent) return;
 
+  const totalStartedAt = Date.now();
+  const lockStartedAt = Date.now();
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return;
+  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) {
+    logStage('Журнал результата авторизации: блокировка не получена', lockStartedAt);
+    return;
+  }
+  logStage('Журнал результата авторизации: получение блокировки', lockStartedAt);
 
   try {
+    const sheetStartedAt = Date.now();
     const sheet = getLogSheet();
+    logStage('Журнал результата авторизации: подготовка листа', sheetStartedAt);
     if (!sheet) return;
 
+    const rowLookupStartedAt = Date.now();
     const rowIndex = ensureSessionLogRow_(sheet, payload, payload.sessionId, false);
+    logStage('Журнал результата авторизации: поиск строки сессии', rowLookupStartedAt);
     if (rowIndex >= 2) {
+      const adminStartedAt = Date.now();
       // Администратор — однократное поле. Авторизация может определить его
       // уже после создания строки открытия сайта; заполняем только пустую ячейку.
       setLogSingleValueIfBlank_(sheet, rowIndex, 'Администратор', payload.adminFio);
+      logStage('Журнал результата авторизации: запись администратора', adminStartedAt);
+
+      const eventStartedAt = Date.now();
       appendSessionLogEvent_(sheet, rowIndex, {
         'Результат действия': payload.status
       });
+      logStage('Журнал результата авторизации: запись результата', eventStartedAt);
     }
   } finally {
     lock.releaseLock();
+    logStage('Журнал результата авторизации: всё выполнение', totalStartedAt);
   }
 }
 
@@ -947,6 +991,7 @@ function migrateSportRegisterDocumentColumns() {
  * @param {number[]} allowedCols Индексы разрешенных колонок.
  */
 function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowIndex = null, options = {}) {
+  const totalStartedAt = Date.now();
   const loginCol = header.indexOf(CONFIG.AUTH.loginHeader);
   const birthDateCol = header.indexOf(CONFIG.AUTH.passwordHeader);
   const snilsCol = header.indexOf(CONFIG.AUTH.snilsHeader);
@@ -960,6 +1005,7 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
     ? formatCellValue(row[trainingGroupCol]).trim()
     : '';
 
+  const baseResponseStartedAt = Date.now();
   const response = {
     sourceRowIndex,
     authIdentity,
@@ -977,13 +1023,18 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
     })
   };
 
+  logStage('Подготовка ответа: базовые данные спортсмена', baseResponseStartedAt);
+
   // Конфигурация редактирования передаётся вместе с успешным входом,
   // чтобы браузеру не требовался отдельный запрос getEditConfig().
+  const editConfigStartedAt = Date.now();
   if (options.includeEditConfig === true) response.editConfig = EDIT_CONFIG;
+  logStage('Подготовка ответа: добавление конфигурации полей', editConfigStartedAt);
 
   // Полный справочник отправляется только после активной успешной авторизации
   // пользователя, чьё подтверждённое ФИО указано в конфигурации.
   if (options.includeAthleteDirectory === true && canLoadAthleteDirectory_(authIdentity.fio)) {
+    const directoryStartedAt = Date.now();
     try {
       response.athleteDirectory = getAthleteDirectoryForClient_();
     } catch (error) {
@@ -991,8 +1042,10 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
       Logger.log('Не удалось подготовить локальный справочник спортсменов: ' + error.message);
       response.athleteDirectoryLoadFailed = true;
     }
+    logStage('Подготовка ответа: получение полного справочника', directoryStartedAt);
   }
 
+  logStage('Подготовка ответа: общая длительность', totalStartedAt);
   return response;
 }
 
@@ -1017,25 +1070,32 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
   const startedAt = Date.now();
   logStage('Начало checkLogin', startedAt);
 
+  const sheetOpenStartedAt = Date.now();
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
+  logStage('checkLogin: получение листа «Результат»', sheetOpenStartedAt);
 
   if (!sheet) {
     logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: 'Лист не найден' });
     return { error: 'Лист с результатами не найден.' };
   }
 
+  const boundsStartedAt = Date.now();
   const lastRow = sheet.getLastRow();
   const lastCol = sheet.getLastColumn();
-  logStage(`Получены границы листа: rows=${lastRow}, cols=${lastCol}`, startedAt);
+  logStage(`checkLogin: границы листа rows=${lastRow}, cols=${lastCol}`, boundsStartedAt);
 
   if (lastRow < 2 || lastCol < 1) {
     logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: 'Таблица пуста' });
     return { error: 'Таблица пуста.' };
   }
 
+  const headerStartedAt = Date.now();
   const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  logStage('checkLogin: чтение заголовков', headerStartedAt);
+
+  const headerColorsStartedAt = Date.now();
   const headerColors = sheet.getRange(1, 1, 1, lastCol).getBackgrounds()[0];
-  logStage('Загружены заголовки и цвета заголовков', startedAt);
+  logStage('checkLogin: чтение цветов заголовков', headerColorsStartedAt);
 
   let authCols;
   let allowedCols;
@@ -1051,10 +1111,12 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
   const rowCount = lastRow - 1;
   const normalizedLogin = normalizeLogin(login);
   const snilsCol = getSnilsColumnIndex(header);
+  const authColumnsStartedAt = Date.now();
   const { logins, passwords, snilsValues } = loadAuthColumns(sheet, rowCount, authCols, snilsCol);
   const expectedSnils = normalizeSnils(snils);
-  logStage('Загружены только колонки авторизации/СНИЛС', startedAt);
+  logStage('checkLogin: загрузка столбцов ФИО/даты/СНИЛС', authColumnsStartedAt);
 
+  const searchStartedAt = Date.now();
   for (let i = 0; i < rowCount; i++) {
     const rowLogin = normalizeLogin(logins[i][0]);
     const rowPassword = formatAuthPasswordValue_(passwords[i][0]).trim();
@@ -1063,27 +1125,46 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
       const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
       const matchedFio = formatCellValue(logins[i][0]).trim();
       const logAdminFio = canLoadAthleteDirectory_(matchedFio) ? matchedFio : adminFio;
+      logStage(`checkLogin: найдено совпадение на строке ${i + 2}`, searchStartedAt);
       if (rowSnils && rowSnils !== expectedSnils) {
         const snilsVisible = Boolean(clientInfo.snilsVisible);
         const snilsStatus = expectedSnils && snilsVisible ? 'Неверный СНИЛС' : 'Требуется ввод СНИЛС';
+        const journalStartedAt = Date.now();
         logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: snilsStatus });
+        logStage('checkLogin: журналирование результата проверки СНИЛС', journalStartedAt);
         logStage(expectedSnils && snilsVisible ? 'Совпадение найдено, СНИЛС неверный' : 'Совпадение найдено, требуется СНИЛС', startedAt);
         return { requiresSnils: true, snilsError: expectedSnils && snilsVisible ? 'invalid' : 'required' };
       }
 
       const rowIndex = i + 2;
+
+      const rowValuesStartedAt = Date.now();
       const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
+      logStage('checkLogin: чтение найденной строки (' + lastCol + ' столбцов)', rowValuesStartedAt);
+
+      const rowColorsStartedAt = Date.now();
       const rowBackgrounds = sheet.getRange(rowIndex, 1, 1, lastCol).getBackgrounds()[0];
+      logStage('checkLogin: чтение цветов найденной строки', rowColorsStartedAt);
+
+      const journalStartedAt = Date.now();
       logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Удачный вход' });
-      logStage('Совпадение найдено, данные строки загружены', startedAt);
-      return prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
+      logStage('checkLogin: журналирование успешного входа', journalStartedAt);
+
+      const responseStartedAt = Date.now();
+      const response = prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
           includeAthleteDirectory: clientInfo.silent !== true,
           includeEditConfig: clientInfo.silent !== true
         });
+      logStage('checkLogin: полная подготовка ответа после совпадения', responseStartedAt);
+      logStage('checkLogin: полное выполнение', startedAt);
+      return response;
     }
   }
 
+  logStage('checkLogin: перебор строк без совпадения', searchStartedAt);
+  const journalStartedAt = Date.now();
   logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: 'Неудачный вход: ФИО/дата' });
+  logStage('checkLogin: журналирование неудачного входа', journalStartedAt);
   logStage('Совпадение не найдено', startedAt);
   return { error: 'Неправильно введены ФИО или дата рождения.' };
 }
