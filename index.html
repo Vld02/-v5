@@ -1130,39 +1130,23 @@
    поле и значение по серверному EDIT_CONFIG.
    ============================================================ */
   let editConfig = null;
-  let editConfigPromise = null;
+
+  function setEditConfigFromResponse(config) {
+    // Полная конфигурация приходит вместе с успешным ответом авторизации.
+    // Отдельный сетевой запрос за ней больше не выполняется.
+    if (!config || !config.rules || !config.fields || !config.rules.FILE) return false;
+    editConfig = config;
+    return true;
+  }
 
   function loadEditConfig() {
-    if (editConfig) return Promise.resolve(editConfig);
-    if (editConfigPromise) return editConfigPromise;
-
-    editConfigPromise = new Promise((resolve, reject) => {
-      google.script.run
-        .withSuccessHandler(config => {
-          // Не фиксируем пустой/неполный ответ как загруженную конфигурацию:
-          // иначе FILE-поля навсегда превратятся в неактивные TEXT-поля.
-          if (!config || !config.rules || !config.fields || !config.rules.FILE) {
-            editConfigPromise = null;
-            reject(new Error('Сервер вернул неполную конфигурацию редактирования.'));
-            return;
-          }
-          editConfig = config;
-          resolve(editConfig);
-        })
-        .withFailureHandler(error => {
-          editConfigPromise = null;
-          reject(error);
-        })
-        .getEditConfig();
-    });
-
-    return editConfigPromise;
+    return editConfig
+      ? Promise.resolve(editConfig)
+      : Promise.reject(new Error('Сервер не передал конфигурацию редактирования вместе с данными спортсмена.'));
   }
 
   let currentDocsRow = { header: [], serverRow: [], sourceRowIndex: null, colors: [], fileStates: [], attachmentUploads: {}, draftValues: {}, draftKey: '' };
   const documentDraftSaveTimers = new Map();
-
-  loadEditConfig().catch(() => {});
 
   function getFieldEditRule(headerTitle) {
     // showDocsResult() ожидает loadEditConfig(), поэтому отсутствие конфигурации
@@ -2003,7 +1987,7 @@
     if (resultContainer) resultContainer.replaceChildren();
   }
 
-  async function loginDocs(options = {}) {
+  function loginDocs(options = {}) {
     clearExpiredDocumentAthleteDirectory();
     const automatic = options.automatic === true;
     const requestId = ++authRequestSequence;
@@ -2042,42 +2026,36 @@
     }
 
     const candidate = { login: loginVal, password: passwordForServer, snils: snilsFormatted, snilsVisible, adminFio };
-    const clientInfo = await getClientInfo();
-    // Автоматическое открытие фиксируется даже тогда, когда пользователь успел
-    // начать ввод до завершения получения IP и сведений о браузере.
+    // IP определяется независимо от входа; этот запрос не ожидается.
+    startClientIpLookup();
+    const clientInfo = getClientInfo();
     if (requestId !== authRequestSequence && !automatic) return;
     clientInfo.snilsVisible = candidate.snilsVisible;
 
-    if (automatic) {
-      await logPageOpenClient({
-        login: loginVal,
-        password: passwordForServer,
-        snils: snilsFormatted,
-        adminFio,
-        clientInfo,
-        initialResult: hasAuthCredentials
-          ? 'Автоматический вход запущен'
-          : 'Автоматический вход пропущен: не заполнены ФИО или дата рождения'
-      }, LOG_SESSION_ID, true);
-    }
     if (requestId !== authRequestSequence) return;
-    if (!hasAuthCredentials) return;
 
-    const candidateIdentityKey = getLogIdentityKey(loginVal, passwordForServer);
+    const candidateIdentityKey = hasAuthCredentials ? getLogIdentityKey(loginVal, passwordForServer) : '';
     const currentIdentityKey = currentAuthSession
       ? getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate)
       : '';
-    // Автоматический вход при открытии использует строку этого открытия.
+    // Автоматическое открытие и его результат используют одну строку.
     // Ручные попытки других пользователей получают отдельные строки.
     const attemptSessionId = automatic || (currentAuthSession && candidateIdentityKey === currentIdentityKey)
       ? LOG_SESSION_ID
       : createLogSessionId();
+    registerLogSessionIpTracking(attemptSessionId, clientInfo.ip);
 
     if (!automatic) startAuthLoading('Аутентификация');
 
-    google.script.run
+    const loginRunner = google.script.run
       .withSuccessHandler(response => {
+        finishLogSessionIpTracking(attemptSessionId);
         if (requestId !== authRequestSequence) return;
+
+        if (response && response.skipped === true) {
+          stopAuthLoading();
+          return;
+        }
 
         if (response && response.error) {
           if (automatic && !currentAuthSession) {
@@ -2112,6 +2090,11 @@
         const authIdentity = response && response.authIdentity;
         if (!authIdentity || !String(authIdentity.fio || '').trim() || !toServerDate(authIdentity.birthDate)) {
           setErrorMessage('Сервер не вернул подтверждённые данные пользователя.', 'error');
+          stopAuthLoading();
+          return;
+        }
+        if (!setEditConfigFromResponse(response.editConfig)) {
+          setErrorMessage('Сервер не передал правила редактирования вместе с данными спортсмена.', 'error');
           stopAuthLoading();
           return;
         }
@@ -2180,6 +2163,7 @@
         showDocsResult(response, currentAuthSession.sessionToken);
       })
       .withFailureHandler(error => {
+        finishLogSessionIpTracking(attemptSessionId);
         if (requestId !== authRequestSequence) return;
         if (automatic && !currentAuthSession) {
           clearTrainingFillAccessCache();
@@ -2190,16 +2174,86 @@
         } else {
           stopAuthLoading();
         }
-      })
-      .checkLogin(loginVal, passwordForServer, clientInfo, snilsFormatted, attemptSessionId, adminFio);
+      });
+
+    // Автоматический вход фиксирует открытие и проверяет реквизиты одним
+    // серверным вызовом. При пустых полях сервер только создаёт строку журнала.
+    const authArgs = [
+      loginVal, passwordForServer, clientInfo, snilsFormatted, attemptSessionId, adminFio
+    ];
+    if (automatic) {
+      loginRunner.openSiteAndCheckLogin(...authArgs);
+    } else {
+      loginRunner.checkLogin(...authArgs);
+    }
   }
 
-  async function getClientInfo() {
-    const ip = await fetch(CLIENT_CONFIG.urls.ipLookup)
-      .then(r => r.json())
-      .then(j => j.ip)
-      .catch(() => 'не определён');
+  let clientIpLookupStarted = false;
+  let resolvedClientIp = null;
+  const logSessionIpTracking = new Map();
 
+  function registerLogSessionIpTracking(sessionId, ipInRequest) {
+    const id = String(sessionId || '').trim();
+    if (!id || (resolvedClientIp !== null && String(ipInRequest || '').trim() === resolvedClientIp)) return;
+    logSessionIpTracking.set(id, {
+      requestFinished: false,
+      ipInRequest: String(ipInRequest || '').trim()
+    });
+  }
+
+  function sendResolvedIpToLog(sessionId, state) {
+    if (resolvedClientIp === null || !state.requestFinished) return;
+    if (state.ipInRequest === resolvedClientIp) {
+      logSessionIpTracking.delete(sessionId);
+      return;
+    }
+
+    // Запись IP выполняется отдельным фоновым вызовом уже после создания
+    // строки журнала. Его ответ интерфейс не ожидает.
+    const ip = resolvedClientIp;
+    logSessionIpTracking.delete(sessionId);
+    google.script.run
+      .withSuccessHandler(() => {})
+      .withFailureHandler(() => {})
+      .updateSessionLogIp(sessionId, ip);
+  }
+
+  function finishLogSessionIpTracking(sessionId) {
+    const id = String(sessionId || '').trim();
+    const state = logSessionIpTracking.get(id);
+    if (!state) return;
+    state.requestFinished = true;
+    sendResolvedIpToLog(id, state);
+  }
+
+  function flushReadyLogSessionIpUpdates() {
+    if (resolvedClientIp === null) return;
+    for (const [sessionId, state] of logSessionIpTracking) {
+      sendResolvedIpToLog(sessionId, state);
+    }
+  }
+
+  function startClientIpLookup() {
+    if (clientIpLookupStarted) return;
+    clientIpLookupStarted = true;
+
+    // Запрос не входит в цепочку авторизации: он выполняется параллельно,
+    // а его успех или ошибка не влияют на показ данных и вход пользователя.
+    fetch(CLIENT_CONFIG.urls.ipLookup)
+      .then(response => {
+        if (!response.ok) throw new Error('IP lookup failed');
+        return response.json();
+      })
+      .then(data => String(data && data.ip || '').trim() || 'не определён')
+      .catch(() => 'не определён')
+      .then(ip => {
+        resolvedClientIp = ip;
+        flushReadyLogSessionIpUpdates();
+      });
+  }
+
+  function getClientInfo() {
+    const ip = resolvedClientIp || '';
     const ua = navigator.userAgent.toLowerCase();
     let device = 'ПК';
     if (ua.includes('mobile')) device = 'Мобильный';
@@ -2329,15 +2383,6 @@
     const run = logQueue.then(() => task());
     logQueue = run.catch(() => {});
     return run.catch(() => {});
-  }
-
-  function logPageOpenClient(payload, sessionId, addInitialEvent = true) {
-    return enqueueLog(() => new Promise(resolve => {
-      google.script.run
-        .withSuccessHandler(() => resolve())
-        .withFailureHandler(() => resolve())
-        .logPageOpen(payload, sessionId, addInitialEvent);
-    }));
   }
 
   function logUserActionClient(action, sessionId = LOG_SESSION_ID) {
@@ -3776,7 +3821,6 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
-    loadEditConfig().catch(() => {});
     if (localStorage.getItem(AUTH_STORAGE_KEYS.isLoggedIn) !== '1') return;
     const now = Date.now();
     const lastSyncAt = Number(localStorage.getItem(LAST_SILENT_SYNC_KEY) || 0);
