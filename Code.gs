@@ -4,8 +4,14 @@
  */
 function getClientConfigScript() {
   const responsiveConfig = getResponsiveClientConfig_();
+  const storageRetention = Object.assign({}, GENERAL_CLIENT_CONFIG.storageRetention);
+  if (!Number.isInteger(storageRetention.documentAthleteDirectoryMonths) ||
+      storageRetention.documentAthleteDirectoryMonths < 1) {
+    throw new Error('Срок хранения справочника спортсменов должен быть целым числом календарных месяцев не меньше 1.');
+  }
   const clientConfig = {
     storageKeys: Object.assign({}, GENERAL_CLIENT_CONFIG.storageKeys, TechnicalConfig.storageKeys),
+    storageRetention,
     timings: Object.assign({}, GENERAL_CLIENT_CONFIG.timings, TRAINING_CONFIG.client.timings, DOCUMENTS_CONFIG.client.timings),
     urls: Object.assign({}, GENERAL_CLIENT_CONFIG.urls, TRAINING_CONFIG.client.urls, {
       trainingSheet: TRAINING_CONFIG.spreadsheetUrl
