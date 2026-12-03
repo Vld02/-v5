@@ -901,10 +901,12 @@
     const isUntrackedAdminDirectory = hasAdminMarkedRecords && !hasExpiration;
     if (!isLegacyCache && !isExpired && !isUntrackedAdminDirectory) {
       if (storedVersion !== DOCUMENT_ATHLETE_DIRECTORY_VERSION) {
-        localStorage.setItem(
-          DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
-          DOCUMENT_ATHLETE_DIRECTORY_VERSION
-        );
+        try {
+          localStorage.setItem(
+            DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
+            DOCUMENT_ATHLETE_DIRECTORY_VERSION
+          );
+        } catch (_error) {}
       }
       return false;
     }
@@ -913,10 +915,12 @@
     // Реквизиты входа, черновики, посещаемость и остальные ключи не затрагиваются.
     localStorage.removeItem(AUTH_STORAGE_KEYS.documentAthletes);
     localStorage.removeItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY);
-    localStorage.setItem(
-      DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
-      DOCUMENT_ATHLETE_DIRECTORY_VERSION
-    );
+    try {
+      localStorage.setItem(
+        DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
+        DOCUMENT_ATHLETE_DIRECTORY_VERSION
+      );
+    } catch (_error) {}
     selectedAthleteAdminFio = '';
     if (currentAuthSession) currentAuthSession.adminFio = '';
     return true;
