@@ -110,6 +110,12 @@ const GENERAL_CLIENT_CONFIG = Object.freeze({
     isLoggedIn: 'isLoggedIn',
     activeTab: 'activeTab'
   }),
+  // Сроки хранения локальных данных (не в миллисекундах).
+  storageRetention: Object.freeze({
+    // Сколько календарных месяцев хранить справочник спортсменов,
+    // полученный после входа администратора.
+    documentAthleteDirectoryMonths: 1
+  }),
   // Общие интервалы интерфейса, миллисекунд:
   timings: Object.freeze({
     // Через сколько скрывать обычное уведомление:
