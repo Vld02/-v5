@@ -1458,7 +1458,7 @@
     const spaceAbove = Math.max(0, rect.top - 8);
     const openUp = spaceBelow < desiredHeight && spaceAbove > spaceBelow;
     const availableSpace = openUp ? spaceAbove : spaceBelow;
-    const actualHeight = Math.min(maxHeight, availableSpace);
+    const actualHeight = Math.min(desiredHeight, availableSpace);
     const width = Math.min(rect.width, Math.max(0, viewportWidth - 16));
     const left = Math.max(8, Math.min(rect.left, viewportWidth - width - 8));
     list.classList.toggle('opens-up', openUp);
@@ -2993,7 +2993,7 @@
           const status = document.createElement('div');
           status.className = 'cell-suggest-status';
           status.setAttribute('role', 'status');
-          status.textContent = suggestionLoadError ? 'Не удалось загрузить варианты. Повторите ввод.' : 'Загрузка списка…';
+          status.textContent = suggestionLoadError ? 'Не удалось загрузить варианты. Повторно откройте редактирование поля.' : 'Загрузка списка…';
           suggestionList.appendChild(status);
         } else if (!list.length) {
           const status = document.createElement('div');
