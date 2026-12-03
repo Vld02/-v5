@@ -2047,8 +2047,11 @@
 
     if (!automatic) startAuthLoading('Аутентификация');
 
+    let authRequestStartedAt = 0;
     const loginRunner = google.script.run
       .withSuccessHandler(response => {
+        const responseReceivedAt = performance.now();
+        console.info(`[AUTH_CLIENT][${Math.round(responseReceivedAt - authRequestStartedAt)}ms] Получен ответ основного запроса Apps Script`);
         finishLogSessionIpTracking(attemptSessionId);
         if (requestId !== authRequestSequence) return;
 
@@ -2160,9 +2163,10 @@
           setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
         }
         stopAuthLoading();
-        showDocsResult(response, currentAuthSession.sessionToken);
+        showDocsResult(response, currentAuthSession.sessionToken, authRequestStartedAt, responseReceivedAt);
       })
       .withFailureHandler(error => {
+        console.info(`[AUTH_CLIENT][${Math.round(performance.now() - authRequestStartedAt)}ms] Основной запрос Apps Script завершился ошибкой`);
         finishLogSessionIpTracking(attemptSessionId);
         if (requestId !== authRequestSequence) return;
         if (automatic && !currentAuthSession) {
@@ -2181,6 +2185,7 @@
     const authArgs = [
       loginVal, passwordForServer, clientInfo, snilsFormatted, attemptSessionId, adminFio
     ];
+    authRequestStartedAt = performance.now();
     if (automatic) {
       loginRunner.openSiteAndCheckLogin(...authArgs);
     } else {
@@ -2486,8 +2491,12 @@
     return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" data-link-label="Открыть шаблон документа" href="${escapeHtmlAttr(templateUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть шаблон документа">Шаблон ↗</a>`;
   }
 
-  async function showDocsResult(response, expectedSessionToken) {
+  async function showDocsResult(response, expectedSessionToken, authRequestStartedAt = null, responseReceivedAt = null) {
     if (!currentAuthSession || currentAuthSession.sessionToken !== expectedSessionToken) return;
+    const renderStartedAt = performance.now();
+    if (Number.isFinite(responseReceivedAt)) {
+      console.info(`[AUTH_CLIENT][${Math.round(renderStartedAt - responseReceivedAt)}ms] Обработка ответа до начала построения карточки`);
+    }
     if (response.error) {
       setErrorMessage(response.error, 'error');
       stopAuthLoading();
@@ -2529,6 +2538,7 @@
       draftKey
     };
 
+    const markupStartedAt = performance.now();
     let html = '';
 
     const sections = [];
@@ -2564,7 +2574,16 @@
       html += '</div></section>';
     });
 
+    const markupBuiltAt = performance.now();
+    console.info(`[AUTH_CLIENT][${Math.round(markupBuiltAt - markupStartedAt)}ms] Построение HTML карточки документов`);
     document.getElementById('result').innerHTML = html;
+    const domInsertedAt = performance.now();
+    console.info(`[AUTH_CLIENT][${Math.round(domInsertedAt - markupBuiltAt)}ms] Вставка карточки в DOM`);
+    if (Number.isFinite(authRequestStartedAt)) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        console.info(`[AUTH_CLIENT][${Math.round(performance.now() - authRequestStartedAt)}ms] Прошло два кадра после ответа сервера`);
+      }));
+    }
     stopAuthLoading();
   }
 
