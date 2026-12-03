@@ -1842,7 +1842,7 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
  * @returns {string[]}
  */
 function getFieldSuggestions(columnName) {
-  const fieldConfig = EDIT_CONFIG.fields[String(columnName || '')];
+  const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'SUGGEST_TEXT') return [];
 
   const suggestions = fieldConfig.suggestions;
