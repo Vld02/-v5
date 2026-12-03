@@ -1542,7 +1542,7 @@ function validateEditableFieldValue_(columnName, value) {
   }
 
   if (!new RegExp(rule.regex).test(normalizedValue)) {
-    throw new Error(`Значение поля "${columnName}" не соответствует правилу: ${rule.title}.`);
+    throw new Error(`Значение поля "${columnName}" не соответствует правилу: ${fieldConfig.rule}.`);
   }
 
   if (rule.special === 'year' && !isEnrollmentYearInRange_(normalizedValue)) {
