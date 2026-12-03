@@ -57,37 +57,37 @@ const EDIT_CONFIG = Object.freeze({
   // MGFSO_ID — ровно 7 цифр; FILE — загрузка файла, текст вручную не принимается.
   rules: Object.freeze({
     // TEXT: Любая последовательность символов, включая цифры и пробелы.
-    TEXT: { title: 'Текст', placeholder: '', regex: '^.*$', special: '' },
+    TEXT: { placeholder: '', regex: '^.*$', special: '' },
     // SUGGEST_TEXT: Текст можно ввести вручную или выбрать подсказку; обязательно задайте suggestions у поля.
-    SUGGEST_TEXT: { title: 'Текст из подсказок', placeholder: '', regex: '^.*$', special: 'suggest' },
+    SUGGEST_TEXT: { placeholder: '', regex: '^.*$', special: 'suggest' },
     // FULL_NAME_RU: Ровно три слова с русской заглавной буквы: фамилия, имя и отчество.
-    FULL_NAME_RU: { title: 'ФИО', placeholder: 'Иванов Иван Иванович', regex: '^\\s*[А-ЯЁ][а-яё]+\\s+[А-ЯЁ][а-яё]+\\s+[А-ЯЁ][а-яё]+\\s*$', special: 'fullname' },
+    FULL_NAME_RU: { placeholder: 'Иванов Иван Иванович', regex: '^\\s*[А-ЯЁ][а-яё]+\\s+[А-ЯЁ][а-яё]+\\s+[А-ЯЁ][а-яё]+\\s*$', special: 'fullname' },
     // YEAR: Ровно четыре цифры в настроенном диапазоне года набора.
-    YEAR: { title: 'Год', placeholder: '2024', regex: '^\\d{4}$', special: 'year', min: 1950, maxOffset: 1 },
+    YEAR: { placeholder: '2024', regex: '^\\d{4}$', special: 'year', min: 1950, maxOffset: 1 },
     // CLASS_COURSE: Арабское число 0–11 или римское обозначение I, II, III, IV, V, VI.
-    CLASS_COURSE: { title: 'Класс / курс', placeholder: '7', regex: '^(?:[0-9]|1[01]|I|II|III|IV|V|VI)$', maxLength: 2, special: 'classCourse' },
+    CLASS_COURSE: { placeholder: '7', regex: '^(?:[0-9]|1[01]|I|II|III|IV|V|VI)$', maxLength: 2, special: 'classCourse' },
     // RU_UPPER_LETTER: Одна заглавная русская буква, включая Ё.
-    RU_UPPER_LETTER: { title: 'Русская заглавная буква', placeholder: 'А', regex: '^[А-ЯЁ]$', special: 'singleRuUpper' },
+    RU_UPPER_LETTER: { placeholder: 'А', regex: '^[А-ЯЁ]$', special: 'singleRuUpper' },
     // PHONE_RU: Только формат +7 999 123-45-67; пробелы и дефисы обязательны.
-    PHONE_RU: { title: 'Номер телефона', placeholder: '+7 999 123-45-67', regex: '^\\+7\\s\\d{3}\\s\\d{3}-\\d{2}-\\d{2}$', special: 'phoneRu' },
+    PHONE_RU: { placeholder: '+7 999 123-45-67', regex: '^\\+7\\s\\d{3}\\s\\d{3}-\\d{2}-\\d{2}$', special: 'phoneRu' },
     // EMAIL: Обычный e-mail с @ и доменной частью после точки.
-    EMAIL: { title: 'Электронная почта', placeholder: 'name@example.ru', regex: '^[A-Za-z0-9.!#$%&\'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$', special: 'email' },
+    EMAIL: { placeholder: 'name@example.ru', regex: '^[A-Za-z0-9.!#$%&\'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$', special: 'email' },
     // CERTIFICATE_RU: Серия римскими цифрами, русские буквы, знак № и шесть цифр.
-    CERTIFICATE_RU: { title: 'Свидетельство о рождении', placeholder: 'IV-АБ № 123456', regex: '^([VIX]{1,4}-[А-ЯЁ]{1,3}\\s*№\\s*\\d{6})$', special: 'certificate' },
+    CERTIFICATE_RU: { placeholder: 'IV-АБ № 123456', regex: '^([VIX]{1,4}-[А-ЯЁ]{1,3}\\s*№\\s*\\d{6})$', special: 'certificate' },
     // DATE_RU: Формат ДД.ММ.ГГГГ; дополнительно проверяется существование даты.
-    DATE_RU: { title: 'Дата', placeholder: 'ДД.ММ.ГГГГ', regex: '^\\d{2}\\.\\d{2}\\.\\d{4}$', special: 'date' },
+    DATE_RU: { placeholder: 'ДД.ММ.ГГГГ', regex: '^\\d{2}\\.\\d{2}\\.\\d{4}$', special: 'date' },
     // SNILS: 11 цифр; допускаются дефисы или пробелы между группами.
-    SNILS: { title: 'СНИЛС', placeholder: '000-000-000-00', regex: '^\\d{3}[-\\s]?\\d{3}[-\\s]?\\d{3}[-\\s]?\\d{2}$', special: 'snils' },
+    SNILS: { placeholder: '000-000-000-00', regex: '^\\d{3}[-\\s]?\\d{3}[-\\s]?\\d{3}[-\\s]?\\d{2}$', special: 'snils' },
     // PASSPORT_RU: Две цифры, пробел, две цифры, пробел, шесть цифр.
-    PASSPORT_RU: { title: 'Паспорт РФ', placeholder: '12 34 567890', regex: '^\\d{2}\\s\\d{2}\\s\\d{6}$', special: 'passportRu' },
+    PASSPORT_RU: { placeholder: '12 34 567890', regex: '^\\d{2}\\s\\d{2}\\s\\d{6}$', special: 'passportRu' },
     // PASSPORT_DIVISION_CODE: Три цифры, дефис, три цифры.
-    PASSPORT_DIVISION_CODE: { title: 'Код подразделения', placeholder: '123-456', regex: '^\\d{3}-\\d{3}$', special: 'passportDivisionCode' },
+    PASSPORT_DIVISION_CODE: { placeholder: '123-456', regex: '^\\d{3}-\\d{3}$', special: 'passportDivisionCode' },
     // MED_POLICY_NUMBER: 16 цифр, разделённые пробелами на четыре группы по четыре.
-    MED_POLICY_NUMBER: { title: 'Номер медполиса', placeholder: '1234 5678 9012 3456', regex: '^\\d{4}\\s\\d{4}\\s\\d{4}\\s\\d{4}$', special: 'medPolicyNumber' },
+    MED_POLICY_NUMBER: { placeholder: '1234 5678 9012 3456', regex: '^\\d{4}\\s\\d{4}\\s\\d{4}\\s\\d{4}$', special: 'medPolicyNumber' },
     // MGFSO_ID: Семизначный ID спортсмена в ИАС «Спорт».
-    MGFSO_ID: { title: 'ИАС «Спорт» ID', placeholder: '1234567', regex: '^\\d{7}$', special: 'mgfsoId' },
+    MGFSO_ID: { placeholder: '1234567', regex: '^\\d{7}$', special: 'mgfsoId' },
     // FILE: Кнопка прикрепления файла; ручной текст для ячейки запрещён.
-    FILE: { title: 'Файл', placeholder: '', regex: '^$', special: 'file' }
+    FILE: { placeholder: '', regex: '^$', special: 'file' }
   }),
 
   /* ============================================================
