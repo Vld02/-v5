@@ -2095,9 +2095,9 @@
     return group ? { ...group, marker } : null;
   }
 
-  function renderDocumentTemplateLink(headerTitle) {
-    const fieldLinks = CLIENT_CONFIG.documentFieldLinks || {};
-    const fieldLink = fieldLinks[headerTitle];
+  function renderDocumentTemplateLink(headerTitle, fieldConfig) {
+    const config = fieldConfig || getFieldEditRule(headerTitle);
+    const fieldLink = config && config.link;
     if (fieldLink && typeof fieldLink === 'object') {
       const fieldUrl = typeof fieldLink.url === 'string' ? fieldLink.url.trim() : '';
       const fieldLabel = typeof fieldLink.label === 'string' ? fieldLink.label.trim() : 'Открыть ссылку';
@@ -2107,8 +2107,10 @@
       }
     }
 
-    const urls = CLIENT_CONFIG.documentTemplateUrls || {};
-    const templateUrl = typeof urls[headerTitle] === 'string' ? urls[headerTitle].trim() : '';
+    const fileConfig = config && config.file;
+    const templateUrl = fileConfig && typeof fileConfig.templateUrl === 'string'
+      ? fileConfig.templateUrl.trim()
+      : '';
     if (!/^https:\/\/disk\.yandex\.ru\/i\/[A-Za-z0-9_-]+\/?$/.test(templateUrl)) return '';
 
     return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" data-link-label="Открыть шаблон документа" href="${escapeHtmlAttr(templateUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть шаблон документа">Шаблон ↗</a>`;
@@ -2186,7 +2188,7 @@
         const rule = getFieldEditRule(header[i]);
         const displayTitle = rule.displayTitle || cleanedTitle;
         const btnClass = rule.editable ? '' : 'non-editable';
-        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(displayTitle)}${renderDocumentTemplateLink(header[i])}</span>${renderCellHelpButton(i, rule)}</div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', rule.editable, btnClass, rule)}</div></div>`;
+        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(displayTitle)}${renderDocumentTemplateLink(header[i], rule)}</span>${renderCellHelpButton(i, rule)}</div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', rule.editable, btnClass, rule)}</div></div>`;
       });
       html += '</div></section>';
     });
