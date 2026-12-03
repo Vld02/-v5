@@ -228,9 +228,77 @@
   .cell-edit-inline { padding-right:calc(3.1rem + var(--space-xs)); }
   .cell-value-input:focus { border-color:#8ab4f8; box-shadow:0 0 0 0.1rem rgba(138,180,248,0.2); }
   .cell-edit-help { position:relative; }
-  .cell-help-popover { position:absolute; right:calc(100% + var(--space-xs)); top:0; z-index:80; width:max-content; max-width:min(16rem, 70vw); padding:0.45rem 0.55rem; border:0.05rem solid var(--border); border-radius:var(--radius-sm); background:#fff; box-shadow:0 0.3rem 0.8rem rgba(0,0,0,0.12); font-size:0.85rem; line-height:1.25; opacity:0; visibility:hidden; pointer-events:none; }
-  .cell-title-help .cell-help-popover { left:calc(100% + var(--space-xs)); right:auto; max-width:min(16rem, 50vw); }
-  .cell-edit-help:hover .cell-help-popover, .cell-edit-help:focus-within .cell-help-popover, .cell-edit-help.is-pinned .cell-help-popover { opacity:1; visibility:visible; pointer-events:auto; }
+  .cell-help-trigger {
+    border:0; background:transparent; color:#626a73;
+    width:1.55rem; height:1.55rem; min-width:1.55rem; min-height:1.55rem;
+    max-width:1.55rem; max-height:1.55rem; flex:0 0 1.55rem;
+    margin:0; padding:0; font:inherit; font-size:1rem;
+    font-weight:700; line-height:1; cursor:pointer;
+  }
+  .cell-help-trigger:hover,
+  .cell-help-trigger:focus-visible { color:var(--primary); outline-offset:2px; }
+  .field-help-dialog {
+    box-sizing:border-box; width:min(52rem, calc(100vw - 2rem)); max-width:none;
+    max-height:calc(100dvh - 2rem); margin:auto; padding:0;
+    border:0.05rem solid #d5d9de; border-radius:0.8rem; overflow:visible;
+    background:#fff; color:#202124; box-shadow:0 0.8rem 2.4rem rgba(0,0,0,0.28);
+  }
+  .field-help-dialog::backdrop { background:rgba(25,32,40,0.48); }
+  .field-help-dialog-inner {
+    display:flex; flex-direction:column; max-height:calc(100dvh - 2rem);
+    overflow:hidden; border-radius:inherit; background:#fff;
+  }
+  .field-help-dialog-header {
+    display:flex; align-items:center; justify-content:space-between; gap:1rem;
+    flex:0 0 auto; padding:0.8rem 1rem; border-bottom:0.05rem solid #e3e6e9;
+    background:#fff;
+  }
+  .field-help-dialog-title { min-width:0; margin:0; font-size:1.15rem; text-align:left; overflow-wrap:anywhere; }
+  .field-help-close {
+    flex:0 0 2rem; width:2rem; height:2rem; min-width:2rem;
+    margin:0; padding:0; border:0; border-radius:50%;
+    background:transparent; color:#5f6368; font-size:1.65rem; line-height:1;
+  }
+  .field-help-close:hover,
+  .field-help-close:focus-visible { background:#f0f2f4; color:#202124; }
+  .field-help-dialog-scroll {
+    min-height:0; padding:1rem; overflow-x:hidden; overflow-y:auto;
+    overscroll-behavior:contain;
+  }
+  .field-help-description { margin:0 0 1rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .field-help-image-frame {
+    display:flex; align-items:center; justify-content:center;
+    box-sizing:border-box; width:100%; max-height:60vh; min-height:2rem;
+    margin:0 0 1rem; padding:0.5rem; border:0.05rem solid #e1e4e8;
+    border-radius:0.5rem; background:#f7f8fa; overflow:visible;
+  }
+  .field-help-image-frame[hidden] { display:none; }
+  .field-help-image {
+    display:block; max-width:100%; max-height:55vh; width:auto; height:auto;
+    object-fit:contain; touch-action:none; user-select:none;
+    -webkit-user-drag:none; cursor:grab;
+  }
+  .field-help-image.is-zoomed {
+    position:fixed !important; z-index:10001; max-width:none !important;
+    max-height:none !important; object-fit:fill; transform-origin:center center;
+    will-change:transform;
+  }
+  .field-help-image.is-dragging { cursor:grabbing; }
+  .field-help-image.is-resetting { transition:transform 0.35s ease; pointer-events:none; }
+  .field-help-image-placeholder { display:block; flex:0 0 auto; }
+  .field-help-instruction-wrap { margin:0; }
+  .field-help-instruction-wrap[hidden] { display:none; }
+  .field-help-instruction-wrap h3 { margin:0 0 0.5rem; font-size:1rem; text-align:left; }
+  .field-help-instruction { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  html.field-help-open { overflow:hidden; }
+  @media (max-width:600px) {
+    .field-help-dialog { width:calc(100vw - 0.75rem); max-height:calc(100dvh - 0.75rem); border-radius:0.65rem; }
+    .field-help-dialog-inner { max-height:calc(100dvh - 0.75rem); }
+    .field-help-dialog-header { padding:0.65rem 0.8rem; }
+    .field-help-dialog-scroll { padding:0.8rem; }
+    .field-help-image-frame { max-height:48vh; }
+    .field-help-image { max-height:45vh; }
+  }
   .cell-value-input.has-suggest-open:not(.has-suggest-open-up) { border-bottom-left-radius:0; border-bottom-right-radius:0; }
   .cell-value-input.has-suggest-open-up { border-top-left-radius:0; border-top-right-radius:0; }
   .cell-suggest-list {
@@ -2446,7 +2514,7 @@
         const displayTitle = rule.displayTitle || cleanedTitle;
         const editable = isDocumentFieldEditable(rule);
         const btnClass = editable ? '' : 'non-editable';
-        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(displayTitle)}${renderDocumentTemplateLink(header[i], rule)}</span>${renderCellHelpButton(i, rule)}</div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', editable, btnClass, rule)}</div></div>`;
+        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(displayTitle)}${renderDocumentTemplateLink(header[i], rule)}</span>${renderCellHelpButton(i, rule, displayTitle)}</div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', editable, btnClass, rule)}</div></div>`;
       });
       html += '</div></section>';
     });
@@ -2474,7 +2542,6 @@
       edit: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>',
       save: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>',
       cancel: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
-      help: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.1 9a3 3 0 1 1 5.8 1c-.7 1.2-2.4 1.7-2.4 3"/><path d="M12 17h.01"/><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>',
       attach: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>',
       file: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>',
       copy: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>',
@@ -2492,16 +2559,395 @@
   }
 
   function getFieldDescription(rule) {
-    const parts = [];
-    if (rule.description) parts.push(rule.description);
-    if (rule.example) parts.push(`Пример: ${rule.example}`);
-    if (rule.required) parts.push('Обязательное поле.');
-    return parts.join(' ');
+    return rule && typeof rule.description === 'string' ? rule.description.trim() : '';
   }
 
-  function renderCellHelpButton(colIndex, rule) {
-    const description = getFieldDescription(rule) || 'Нет дополнительного описания.';
-    return `<div class="cell-title-help-actions"><div class="cell-edit-help cell-title-help"><button type="button" class="attendance-icon-btn cell-edit-btn" data-col-index="${colIndex}" data-mode="help" title="Описание" aria-label="Описание поля" aria-expanded="false">${iconSvg('help')}</button><div class="cell-help-popover" role="note">${escapeHtml(description)}</div></div></div>`;
+  function renderCellHelpButton(colIndex, rule, displayTitle) {
+    const description = getFieldDescription(rule);
+    const image = typeof rule.image === 'string' ? rule.image.trim() : '';
+    const instruction = typeof rule.instruction === 'string' ? rule.instruction.trim() : '';
+    if (!description && !image && !instruction) return '';
+    const title = String(displayTitle || '').trim();
+    const ariaLabel = title ? 'Открыть описание и инструкцию: ' + title : 'Открыть описание и инструкцию поля';
+    const titleAttribute = description ? ' title="' + escapeHtmlAttr(description) + '"' : '';
+    return '<div class="cell-title-help-actions"><div class="cell-edit-help cell-title-help">' +
+      '<button type="button" class="cell-help-trigger" data-col-index="' + colIndex +
+      '" data-mode="help" data-help-title="' + escapeHtmlAttr(title) +
+      '" aria-label="' + escapeHtmlAttr(ariaLabel) + '"' + titleAttribute +
+      ' aria-haspopup="dialog" aria-controls="field-help-dialog" aria-expanded="false">?</button>' +
+      '</div></div>';
+  }
+
+  let fieldHelpDialog = null;
+  let fieldHelpActiveTrigger = null;
+  let fieldHelpZoom = null;
+  let fieldHelpPreviousRootOverflow = '';
+
+  function getSafeFieldHelpImageUrl(value) {
+    const source = String(value || '').trim();
+    if (!source) return '';
+    try {
+      const url = new URL(source, window.location.href);
+      return url.protocol === 'https:' ? url.href : '';
+    } catch (error) {
+      return '';
+    }
+  }
+
+  function ensureFieldHelpDialog() {
+    if (fieldHelpDialog) return fieldHelpDialog;
+
+    const dialog = document.createElement('dialog');
+    dialog.className = 'field-help-dialog';
+    dialog.id = 'field-help-dialog';
+    dialog.setAttribute('aria-labelledby', 'field-help-dialog-title');
+    dialog.innerHTML =
+      '<div class="field-help-dialog-inner">' +
+        '<div class="field-help-dialog-header">' +
+          '<h2 class="field-help-dialog-title" id="field-help-dialog-title"></h2>' +
+          '<button type="button" class="field-help-close" aria-label="Закрыть">×</button>' +
+        '</div>' +
+        '<div class="field-help-dialog-scroll">' +
+          '<div class="field-help-description" hidden></div>' +
+          '<div class="field-help-image-frame" hidden><img class="field-help-image" alt="" draggable="false"></div>' +
+          '<section class="field-help-instruction-wrap" hidden>' +
+            '<h3>Инструкция</h3>' +
+            '<div class="field-help-instruction"></div>' +
+          '</section>' +
+        '</div>' +
+      '</div>';
+
+    document.body.appendChild(dialog);
+
+    const closeButton = dialog.querySelector('.field-help-close');
+    const imageFrame = dialog.querySelector('.field-help-image-frame');
+    const image = dialog.querySelector('.field-help-image');
+
+    closeButton.addEventListener('click', function() {
+      if (dialog.open) dialog.close();
+    });
+
+    dialog.addEventListener('click', function(event) {
+      if (event.target === dialog && dialog.open) dialog.close();
+    });
+
+    dialog.addEventListener('close', function() {
+      resetFieldHelpImage(true);
+      document.documentElement.classList.remove('field-help-open');
+      document.documentElement.style.overflow = fieldHelpPreviousRootOverflow;
+      fieldHelpPreviousRootOverflow = '';
+      if (fieldHelpActiveTrigger) {
+        fieldHelpActiveTrigger.setAttribute('aria-expanded', 'false');
+        if (fieldHelpActiveTrigger.isConnected) {
+          try { fieldHelpActiveTrigger.focus({ preventScroll: true }); }
+          catch (error) { fieldHelpActiveTrigger.focus(); }
+        }
+      }
+      fieldHelpActiveTrigger = null;
+    });
+
+    image.addEventListener('load', function() {
+      imageFrame.hidden = false;
+    });
+    image.addEventListener('error', function() {
+      imageFrame.hidden = true;
+    });
+
+    image.addEventListener('wheel', function(event) {
+      if (!dialog.open || !image.getAttribute('src')) return;
+      event.preventDefault();
+      const zoom = fieldHelpZoom || activateFieldHelpImageZoom();
+      if (!zoom || zoom.resetting) return;
+      if (zoom.timer) {
+        window.clearTimeout(zoom.timer);
+        zoom.timer = null;
+      }
+      const factor = Math.exp(-event.deltaY * 0.0015);
+      const nextScale = Math.max(0.5, Math.min(6, zoom.scale * factor));
+      setFieldHelpZoomAround(zoom, nextScale, event.clientX, event.clientY);
+    }, { passive: false });
+
+    image.addEventListener('pointerenter', function(event) {
+      if (event.pointerType !== 'mouse' || !fieldHelpZoom) return;
+      if (fieldHelpZoom.timer) {
+        window.clearTimeout(fieldHelpZoom.timer);
+        fieldHelpZoom.timer = null;
+      }
+    });
+
+    image.addEventListener('pointerleave', function(event) {
+      if (event.pointerType === 'mouse') scheduleFieldHelpImageReset();
+    });
+
+    image.addEventListener('pointerdown', function(event) {
+      if (!dialog.open || !image.getAttribute('src')) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.preventDefault();
+
+      const zoom = fieldHelpZoom || activateFieldHelpImageZoom();
+      if (!zoom || zoom.resetting) return;
+      if (zoom.timer) {
+        window.clearTimeout(zoom.timer);
+        zoom.timer = null;
+      }
+
+      zoom.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, type: event.pointerType });
+      try { image.setPointerCapture(event.pointerId); } catch (error) {}
+
+      if (event.pointerType === 'mouse') {
+        zoom.drag = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          startOffsetX: zoom.x,
+          startOffsetY: zoom.y
+        };
+        image.classList.add('is-dragging');
+      } else if (event.pointerType === 'touch' && zoom.pointers.size >= 2) {
+        zoom.pinch = getFieldHelpPinchSnapshot(zoom);
+      }
+    });
+
+    image.addEventListener('pointermove', function(event) {
+      const zoom = fieldHelpZoom;
+      if (!zoom || zoom.resetting || !zoom.pointers.has(event.pointerId)) return;
+      const previous = zoom.pointers.get(event.pointerId);
+      const current = { x: event.clientX, y: event.clientY, type: event.pointerType };
+      zoom.pointers.set(event.pointerId, current);
+
+      if (event.pointerType === 'mouse' && zoom.drag && zoom.drag.pointerId === event.pointerId) {
+        zoom.x = zoom.drag.startOffsetX + current.x - zoom.drag.startX;
+        zoom.y = zoom.drag.startOffsetY + current.y - zoom.drag.startY;
+        applyFieldHelpImageTransform(zoom);
+        return;
+      }
+
+      if (event.pointerType !== 'touch') return;
+      if (zoom.pointers.size >= 2) {
+        const points = Array.from(zoom.pointers.values()).slice(0, 2);
+        const center = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+        const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+        if (!zoom.pinch) {
+          zoom.pinch = { center: center, distance: distance, scale: zoom.scale };
+        } else {
+          const previousCenter = zoom.pinch.center;
+          const ratio = zoom.pinch.distance > 0 ? distance / zoom.pinch.distance : 1;
+          const nextScale = Math.max(0.5, Math.min(6, zoom.pinch.scale * ratio));
+          setFieldHelpZoomAround(zoom, nextScale, previousCenter.x, previousCenter.y);
+          zoom.x += center.x - previousCenter.x;
+          zoom.y += center.y - previousCenter.y;
+          applyFieldHelpImageTransform(zoom);
+          zoom.pinch = { center: center, distance: distance, scale: zoom.scale };
+        }
+      } else {
+        zoom.pinch = null;
+        zoom.x += current.x - previous.x;
+        zoom.y += current.y - previous.y;
+        applyFieldHelpImageTransform(zoom);
+      }
+    });
+
+    image.addEventListener('pointerup', finishFieldHelpImagePointer);
+    image.addEventListener('pointercancel', finishFieldHelpImagePointer);
+
+    fieldHelpDialog = dialog;
+    return dialog;
+  }
+
+  function openFieldHelpDialog(button, rule) {
+    const dialog = ensureFieldHelpDialog();
+    resetFieldHelpImage(true);
+
+    const title = String(button.dataset.helpTitle || 'Описание поля').trim();
+    const description = getFieldDescription(rule);
+    const instruction = typeof rule.instruction === 'string' ? rule.instruction : '';
+    const imageUrl = getSafeFieldHelpImageUrl(rule.image);
+
+    dialog.querySelector('.field-help-dialog-title').textContent = title;
+    const descriptionNode = dialog.querySelector('.field-help-description');
+    descriptionNode.textContent = description;
+    descriptionNode.hidden = !description;
+
+    const instructionWrap = dialog.querySelector('.field-help-instruction-wrap');
+    const instructionNode = dialog.querySelector('.field-help-instruction');
+    instructionNode.textContent = instruction;
+    instructionWrap.hidden = !instruction.trim();
+
+    const imageFrame = dialog.querySelector('.field-help-image-frame');
+    const image = dialog.querySelector('.field-help-image');
+    image.alt = title;
+    if (imageUrl) {
+      imageFrame.hidden = false;
+      image.src = imageUrl;
+      if (image.complete) imageFrame.hidden = image.naturalWidth === 0;
+    } else {
+      imageFrame.hidden = true;
+      image.removeAttribute('src');
+    }
+
+    if (fieldHelpActiveTrigger && fieldHelpActiveTrigger !== button) {
+      fieldHelpActiveTrigger.setAttribute('aria-expanded', 'false');
+    }
+    fieldHelpActiveTrigger = button;
+    button.setAttribute('aria-expanded', 'true');
+
+    const scrollArea = dialog.querySelector('.field-help-dialog-scroll');
+    scrollArea.scrollTop = 0;
+    if (!dialog.open) {
+      fieldHelpPreviousRootOverflow = document.documentElement.style.overflow;
+      document.documentElement.style.overflow = 'hidden';
+      document.documentElement.classList.add('field-help-open');
+      dialog.showModal();
+    }
+    dialog.querySelector('.field-help-close').focus();
+  }
+
+  function activateFieldHelpImageZoom() {
+    const dialog = fieldHelpDialog;
+    if (!dialog || !dialog.open) return null;
+    const image = dialog.querySelector('.field-help-image');
+    const frame = dialog.querySelector('.field-help-image-frame');
+    if (!image || !frame || !frame.contains(image)) return null;
+
+    const rect = image.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+
+    const placeholder = document.createElement('span');
+    placeholder.className = 'field-help-image-placeholder';
+    placeholder.style.width = rect.width + 'px';
+    placeholder.style.height = rect.height + 'px';
+    frame.insertBefore(placeholder, image);
+
+    const zoom = {
+      image: image,
+      frame: frame,
+      placeholder: placeholder,
+      base: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      scale: 1,
+      x: 0,
+      y: 0,
+      timer: null,
+      restoreTimer: null,
+      transitionHandler: null,
+      resetting: false,
+      pointers: new Map(),
+      drag: null,
+      pinch: null
+    };
+
+    fieldHelpZoom = zoom;
+    image.classList.add('is-zoomed');
+    image.style.left = rect.left + 'px';
+    image.style.top = rect.top + 'px';
+    image.style.width = rect.width + 'px';
+    image.style.height = rect.height + 'px';
+    image.style.zIndex = '10001';
+    image.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    dialog.appendChild(image);
+    return zoom;
+  }
+
+  function applyFieldHelpImageTransform(zoom) {
+    zoom.image.style.transform =
+      'translate3d(' + zoom.x + 'px, ' + zoom.y + 'px, 0) scale(' + zoom.scale + ')';
+  }
+
+  function setFieldHelpZoomAround(zoom, nextScale, pivotX, pivotY) {
+    const boundedScale = Math.max(0.5, Math.min(6, nextScale));
+    const factor = boundedScale / zoom.scale;
+    const centerX = zoom.base.left + zoom.base.width / 2;
+    const centerY = zoom.base.top + zoom.base.height / 2;
+    zoom.x = (pivotX - centerX) - (pivotX - centerX - zoom.x) * factor;
+    zoom.y = (pivotY - centerY) - (pivotY - centerY - zoom.y) * factor;
+    zoom.scale = boundedScale;
+    applyFieldHelpImageTransform(zoom);
+  }
+
+  function getFieldHelpPinchSnapshot(zoom) {
+    const points = Array.from(zoom.pointers.values()).slice(0, 2);
+    if (points.length < 2) return null;
+    return {
+      center: { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 },
+      distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y),
+      scale: zoom.scale
+    };
+  }
+
+  function finishFieldHelpImagePointer(event) {
+    const zoom = fieldHelpZoom;
+    if (!zoom) return;
+    zoom.pointers.delete(event.pointerId);
+
+    if (event.pointerType === 'touch') {
+      zoom.pinch = null;
+      if (zoom.pointers.size === 0) resetFieldHelpImage(true);
+      return;
+    }
+
+    if (zoom.drag && zoom.drag.pointerId === event.pointerId) {
+      zoom.drag = null;
+      zoom.image.classList.remove('is-dragging');
+    }
+    const rect = zoom.image.getBoundingClientRect();
+    const outside = event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom;
+    if (outside) scheduleFieldHelpImageReset();
+  }
+
+  function scheduleFieldHelpImageReset() {
+    const zoom = fieldHelpZoom;
+    if (!zoom || zoom.resetting || zoom.pointers.size > 0) return;
+    if (zoom.timer) window.clearTimeout(zoom.timer);
+    zoom.timer = window.setTimeout(function() {
+      zoom.timer = null;
+      resetFieldHelpImage(false);
+    }, 3000);
+  }
+
+  function resetFieldHelpImage(immediate) {
+    const zoom = fieldHelpZoom;
+    if (!zoom) return;
+    if (zoom.timer) window.clearTimeout(zoom.timer);
+    zoom.timer = null;
+
+    if (!immediate && !zoom.resetting) {
+      zoom.resetting = true;
+      zoom.image.classList.add('is-resetting');
+      zoom.image.classList.remove('is-dragging');
+      zoom.transitionHandler = function() {
+        finishFieldHelpImageZoom(zoom);
+      };
+      zoom.image.addEventListener('transitionend', zoom.transitionHandler, { once: true });
+      zoom.image.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      zoom.restoreTimer = window.setTimeout(function() {
+        finishFieldHelpImageZoom(zoom);
+      }, 450);
+      return;
+    }
+
+    finishFieldHelpImageZoom(zoom);
+  }
+
+  function finishFieldHelpImageZoom(zoom) {
+    if (zoom.restoreTimer) window.clearTimeout(zoom.restoreTimer);
+    zoom.restoreTimer = null;
+    if (zoom.transitionHandler) {
+      zoom.image.removeEventListener('transitionend', zoom.transitionHandler);
+      zoom.transitionHandler = null;
+    }
+    if (zoom.placeholder.parentNode) {
+      zoom.frame.insertBefore(zoom.image, zoom.placeholder);
+      zoom.placeholder.remove();
+    }
+    zoom.image.classList.remove('is-zoomed', 'is-dragging', 'is-resetting');
+    zoom.image.style.removeProperty('position');
+    zoom.image.style.removeProperty('left');
+    zoom.image.style.removeProperty('top');
+    zoom.image.style.removeProperty('width');
+    zoom.image.style.removeProperty('height');
+    zoom.image.style.removeProperty('z-index');
+    zoom.image.style.removeProperty('transform');
+    if (fieldHelpZoom === zoom) fieldHelpZoom = null;
   }
 
   function renderCellValueActionButton(colIndex, value, rule = {}) {
@@ -2895,19 +3341,9 @@
     }
     const cell = btn.closest('.item-value');
     if (mode === 'help') {
-      const help = btn.closest('.cell-edit-help');
-      if (!help) return;
+      e.preventDefault();
       e.stopPropagation();
-      const nextPinned = !help.classList.contains('is-pinned');
-      document.querySelectorAll('.cell-edit-help.is-pinned').forEach(node => {
-        if (node !== help) {
-          node.classList.remove('is-pinned');
-          const pinnedBtn = node.querySelector('.cell-edit-btn[data-mode="help"]');
-          if (pinnedBtn) pinnedBtn.setAttribute('aria-expanded', 'false');
-        }
-      });
-      help.classList.toggle('is-pinned', nextPinned);
-      btn.setAttribute('aria-expanded', nextPinned ? 'true' : 'false');
+      openFieldHelpDialog(btn, rule);
       return;
     }
     if (mode === 'copy') {
@@ -3181,14 +3617,6 @@
     input._closeSuggestionList?.();
   });
 
-  document.addEventListener('click', function(e) {
-    if (e.target.closest('.cell-edit-help')) return;
-    document.querySelectorAll('.cell-edit-help.is-pinned').forEach(node => {
-      node.classList.remove('is-pinned');
-      const btn = node.querySelector('.cell-edit-btn[data-mode="help"]');
-      if (btn) btn.setAttribute('aria-expanded', 'false');
-    });
-  });
 
   function escapeHtmlAttr(s) {
     return escapeHtml(s).replace(/`/g, '&#096;');
