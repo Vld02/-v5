@@ -1306,6 +1306,7 @@
   function updateCurrentIdentityAfterSave(columnName, value, response = {}) {
     if (!currentAuthSession || !currentAuthSession.identity) return false;
     const identity = currentAuthSession.identity;
+    const previousIdentity = { fio: identity.fio, birthDate: identity.birthDate };
     const candidateWasCurrentUser = candidateMatchesIdentity(identity);
 
     if (response.authIdentity && typeof response.authIdentity === 'object') {
@@ -1326,6 +1327,9 @@
     }
     currentAuthSession.generation += 1;
     saveAuthInputs(identity.fio, identity.birthDate, formatSnilsInput(identity.snils || ''));
+    // При изменении ФИО/даты/СНИЛС обновляем локальную запись, сохраняя
+    // действующую пометку администратора и не продлевая срок справочника.
+    saveConfirmedDocumentAthlete(identity, currentAuthSession.adminFio, previousIdentity);
 
     const nextIdentityKey = getLogIdentityKey(identity.fio, identity.birthDate);
     LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
@@ -1447,7 +1451,7 @@
     }
   }
 
-  function saveConfirmedDocumentAthlete(identity, adminFio = '') {
+  function saveConfirmedDocumentAthlete(identity, adminFio = '', previousIdentity = null) {
     if (!identity || typeof identity !== 'object') return;
     const fio = String(identity.fio || '').trim();
     const birthDate = toServerDate(String(identity.birthDate || ''));
@@ -1461,9 +1465,13 @@
       adminFio: getActiveDocumentAthleteAdminFio(adminFio || identity.adminFio)
     };
     const recordKey = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
-    const filteredRecords = records.filter(item =>
-      normalizeAthleteSearchValue(item.fio) + '|' + item.birthDate !== recordKey
-    );
+    const previousKey = previousIdentity && previousIdentity.fio && previousIdentity.birthDate
+      ? normalizeAthleteSearchValue(previousIdentity.fio) + '|' + (toServerDate(previousIdentity.birthDate) || previousIdentity.birthDate)
+      : '';
+    const filteredRecords = records.filter(item => {
+      const itemKey = normalizeAthleteSearchValue(item.fio) + '|' + item.birthDate;
+      return itemKey !== recordKey && (!previousKey || itemKey !== previousKey);
+    });
     filteredRecords.push(record);
     try {
       localStorage.setItem(AUTH_STORAGE_KEYS.documentAthletes, JSON.stringify(filteredRecords));
