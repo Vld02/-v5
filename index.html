@@ -2978,10 +2978,12 @@
         const list = suggestionOptionsLoaded ? filterSuggestions(query, suggestionOptions) : [];
         const previousScrollTop = suggestionList ? suggestionList.scrollTop : 0;
         if (!suggestionList) {
+          if (activeCellSuggestionPopup && activeCellSuggestionPopup.input !== input) {
+            activeCellSuggestionPopup.input._closeSuggestionList?.();
+          }
           suggestionList = document.createElement('div');
           suggestionList.className = 'cell-suggest-list';
           suggestionList.setAttribute('role', 'listbox');
-          suggestionList._anchorInput = input;
           document.body.appendChild(suggestionList);
           input.classList.add('has-suggest-open');
           activeCellSuggestionPopup = { input, list: suggestionList };
