@@ -855,19 +855,87 @@
   };
   const AUTH_STORAGE_KEYS = CLIENT_CONFIG.storageKeys;
   const TRAINING_FILL_ACCESS_STORAGE_KEY = AUTH_STORAGE_KEYS.trainingFillAccess;
+  const DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:expiresAt`;
 
   // Поля формы — только кандидат на вход. Рабочие операции используют
   // исключительно данные отдельной, успешно подтверждённой сессии.
   let currentAuthSession = null;
   let authRequestSequence = 0;
+  let selectedAthleteAdminFio = '';
+
+  function getDocumentAthleteDirectoryExpirationTime(baseDate = new Date()) {
+    const expirationDate = new Date(baseDate.getTime());
+    const originalDay = expirationDate.getDate();
+    expirationDate.setDate(1);
+    expirationDate.setMonth(expirationDate.getMonth() + 1);
+    const lastDayOfNextMonth = new Date(
+      expirationDate.getFullYear(),
+      expirationDate.getMonth() + 1,
+      0
+    ).getDate();
+    expirationDate.setDate(Math.min(originalDay, lastDayOfNextMonth));
+    return expirationDate.getTime();
+  }
+
+  function clearExpiredDocumentAthleteDirectory() {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEYS.documentAthletes);
+    const expirationValue = localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY);
+    let records = [];
+    try { records = raw ? JSON.parse(raw) : []; } catch (_error) {}
+    if (!Array.isArray(records)) records = [];
+
+    const hasAdminMarkedRecords = records.some(item =>
+      item && String(item.adminFio || '').trim()
+    );
+    const hasExpiration = expirationValue !== null;
+    const expirationTime = Number(expirationValue);
+    // Старый справочник администратора не содержит срока действия —
+    // его административные записи очищаются при первом запуске этой версии.
+    const isLegacyAdminDirectory = hasAdminMarkedRecords && !hasExpiration;
+    const isExpired = hasExpiration &&
+      (!Number.isFinite(expirationTime) || expirationTime <= Date.now());
+    if (!isLegacyAdminDirectory && !isExpired) return false;
+
+    // Обычные записи без административной пометки не относятся к справочнику
+    // администратора и остаются в локальной памяти.
+    const remainingRecords = records.filter(item =>
+      !item || !String(item.adminFio || '').trim()
+    );
+    try {
+      if (remainingRecords.length) {
+        localStorage.setItem(AUTH_STORAGE_KEYS.documentAthletes, JSON.stringify(remainingRecords));
+      } else {
+        localStorage.removeItem(AUTH_STORAGE_KEYS.documentAthletes);
+      }
+    } catch (_error) {
+      // Если частичную очистку сохранить не удалось, удаляем только справочник.
+      localStorage.removeItem(AUTH_STORAGE_KEYS.documentAthletes);
+    }
+    localStorage.removeItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY);
+    selectedAthleteAdminFio = '';
+    if (currentAuthSession) currentAuthSession.adminFio = '';
+    return true;
+  }
+
+  function getActiveDocumentAthleteAdminFio(adminFio = '') {
+    clearExpiredDocumentAthleteDirectory();
+    const marker = String(adminFio || '').trim();
+    const expirationTime = Number(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY) || 0);
+    return marker && Number.isFinite(expirationTime) && expirationTime > Date.now()
+      ? marker
+      : '';
+  }
 
   function getCurrentAuthCredentials() {
     if (!currentAuthSession || !currentAuthSession.identity) throw new Error('Сначала необходимо выполнить вход.');
     const identity = currentAuthSession.identity;
+    const adminFio = getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio);
+    if (!adminFio) currentAuthSession.adminFio = '';
     return {
       login: identity.fio,
       password: identity.birthDate,
       snils: formatSnilsInput(identity.snils || ''),
+      adminFio,
       sessionToken: currentAuthSession.sessionToken,
       generation: currentAuthSession.generation,
       logSessionId: LOG_SESSION_ID
@@ -980,6 +1048,13 @@
       { editable: false, rule: 'TEXT', required: false, isIdentityField: false };
     const editRule = editConfig.rules[fieldConfig.rule] || editConfig.rules.TEXT || { regex: '^.*$', special: '', placeholder: '' };
     return { ...editRule, ...fieldConfig, ruleKey: fieldConfig.rule };
+  }
+
+  function isDocumentFieldEditable(rule) {
+    if (!rule) return false;
+    if (rule.editable === true) return true;
+    if (rule.editable !== 'admin' || !currentAuthSession) return false;
+    return Boolean(getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio));
   }
 
   function getDocumentDraftKey() {
@@ -1345,6 +1420,7 @@
   }
 
   function readDocumentAthletes() {
+    clearExpiredDocumentAthleteDirectory();
     try {
       const raw = localStorage.getItem(AUTH_STORAGE_KEYS.documentAthletes);
       const parsed = raw ? JSON.parse(raw) : [];
@@ -1373,7 +1449,7 @@
       fio,
       birthDate,
       snils: formatSnilsInput(identity.snils || ''),
-      adminFio: String(adminFio || identity.adminFio || '').trim()
+      adminFio: getActiveDocumentAthleteAdminFio(adminFio || identity.adminFio)
     };
     const recordKey = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
     const records = readDocumentAthletes().filter(item =>
@@ -1388,7 +1464,8 @@
   }
 
   function replaceDocumentAthleteDirectory(records, adminFio = '') {
-    if (!Array.isArray(records)) return false;
+    const normalizedAdminFio = String(adminFio || '').trim();
+    if (!Array.isArray(records) || !normalizedAdminFio) return false;
 
     const uniqueRecords = new Map();
     records.forEach(item => {
@@ -1401,7 +1478,7 @@
         fio,
         birthDate,
         snils: formatSnilsInput(item.snils || ''),
-        adminFio: String(adminFio || '').trim()
+        adminFio: normalizedAdminFio
       };
       const key = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
       uniqueRecords.set(key, record);
@@ -1412,6 +1489,11 @@
         AUTH_STORAGE_KEYS.documentAthletes,
         JSON.stringify([...uniqueRecords.values()])
       );
+      // Срок запускается только после успешного получения полного справочника администратором.
+      localStorage.setItem(
+        DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY,
+        String(getDocumentAthleteDirectoryExpirationTime())
+      );
       return true;
     } catch (error) {
       console.warn('Не удалось обновить локальный справочник спортсменов:', error);
@@ -1421,20 +1503,26 @@
 
   function updateDocumentAthleteStoreFromAuthResponse(response, selectedAdminFio = '') {
     if (response && Array.isArray(response.athleteDirectory)) {
-      // Метка полного справочника формируется только из подтверждённого ФИО администратора.
+      // Метка полного справочника формируется только из ФИО администратора,
+      // для которого сервер вернул полный список спортсменов.
       const adminFio = response.authIdentity && response.authIdentity.fio
         ? response.authIdentity.fio
         : '';
-      replaceDocumentAthleteDirectory(response.athleteDirectory, adminFio);
+      if (!replaceDocumentAthleteDirectory(response.athleteDirectory, adminFio)) {
+        console.warn('Не удалось сохранить локальный справочник администратора и его срок действия.');
+      }
       return;
     }
-    saveConfirmedDocumentAthlete(response && response.authIdentity, selectedAdminFio);
+    const activeAdminFio = getActiveDocumentAthleteAdminFio(selectedAdminFio);
+    saveConfirmedDocumentAthlete(response && response.authIdentity, activeAdminFio);
   }
+
+  // Проверка выполняется и при загрузке страницы: старый справочник без срока
+  // действия очищается один раз, не затрагивая другие локальные данные.
+  clearExpiredDocumentAthleteDirectory();
 
   let athleteSuggestionRecords = [];
   let athleteSuggestionActiveIndex = -1;
-  // Метка источника принадлежит только кандидату, не активной сессии.
-  let selectedAthleteAdminFio = '';
 
   function hideDocumentAthleteSuggestions() {
     athleteSuggestionRecords = [];
@@ -1701,6 +1789,7 @@
   }
 
   async function loginDocs(options = {}) {
+    clearExpiredDocumentAthleteDirectory();
     const automatic = options.automatic === true;
     const requestId = ++authRequestSequence;
     dom.error.textContent = '';
@@ -1813,6 +1902,9 @@
         }
 
         updateDocumentAthleteStoreFromAuthResponse(response, candidate.adminFio);
+        const sessionAdminFio = Array.isArray(response.athleteDirectory)
+          ? String(authIdentity.fio || '').trim()
+          : getActiveDocumentAthleteAdminFio(candidate.adminFio);
         const identity = {
           fio: String(authIdentity.fio).trim(),
           birthDate: toServerDate(authIdentity.birthDate),
@@ -1825,6 +1917,7 @@
 
         currentAuthSession = {
           identity,
+          adminFio: sessionAdminFio,
           sourceRowIndex: response.sourceRowIndex || null,
           canFillTraining: response.canFillTraining === true,
           sessionToken: createLogSessionId(),
@@ -2187,8 +2280,9 @@
         const style = bg ? `background:${bg};` : '';
         const rule = getFieldEditRule(header[i]);
         const displayTitle = rule.displayTitle || cleanedTitle;
-        const btnClass = rule.editable ? '' : 'non-editable';
-        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(displayTitle)}${renderDocumentTemplateLink(header[i], rule)}</span>${renderCellHelpButton(i, rule)}</div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', rule.editable, btnClass, rule)}</div></div>`;
+        const editable = isDocumentFieldEditable(rule);
+        const btnClass = editable ? '' : 'non-editable';
+        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(displayTitle)}${renderDocumentTemplateLink(header[i], rule)}</span>${renderCellHelpButton(i, rule)}</div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', editable, btnClass, rule)}</div></div>`;
       });
       html += '</div></section>';
     });
@@ -2317,8 +2411,9 @@
     const bg = currentDocsRow.colors[colIndex] || '';
     const style = bg ? `background:${bg};` : '';
     const rule = getFieldEditRule(currentDocsRow.header[colIndex]);
-    const btnClass = rule.editable ? '' : 'non-editable';
-    cell.innerHTML = renderCellDisplayMarkup(colIndex, value, rule.editable, btnClass, rule);
+    const editable = isDocumentFieldEditable(rule);
+    const btnClass = editable ? '' : 'non-editable';
+    cell.innerHTML = renderCellDisplayMarkup(colIndex, value, editable, btnClass, rule);
     cell.setAttribute('style', style);
   }
 
@@ -2503,6 +2598,7 @@
       addHiddenField('login', authSnapshot.login);
       addHiddenField('password', authSnapshot.password);
       addHiddenField('snils', authSnapshot.snils);
+      addHiddenField('adminFio', authSnapshot.adminFio || '');
       addHiddenField('columnName', columnName);
 
       const fileInput = document.createElement('input');
@@ -2599,6 +2695,16 @@
     const rule = getFieldEditRule(currentDocsRow.header[colIndex]);
     if (Number.isNaN(colIndex)) return;
     const mode = btn.dataset.mode || 'edit';
+    if (mode === 'edit' || mode === 'attachment') {
+      if (!isDocumentFieldEditable(rule)) {
+        btn.disabled = true;
+        btn.classList.add('non-editable');
+        if (rule.editable === 'admin') {
+          showToast('Срок административного доступа истёк. Войдите через администратора заново.', 'warning');
+        }
+        return;
+      }
+    }
     if (mode === 'attachment') {
       e.preventDefault();
       e.stopPropagation();
@@ -2635,7 +2741,6 @@
       downloadAttachmentFile(colIndex, btn);
       return;
     }
-    if (!rule.editable) return;
     if (mode === 'edit') {
       const docsRowSnapshot = currentDocsRow;
       let editAuthSnapshot;
@@ -2826,7 +2931,7 @@
         logUserResultClient(`Ошибка сохранения: ${getLogFieldName(currentDocsRow.header[colIndex])}`, authSnapshot.logSessionId);
         showToast(`Ошибка: ${message}`, 'error');
       })
-      .updateResultCell(authSnapshot.login, authSnapshot.password, authSnapshot.snils, currentDocsRow.header[colIndex], saveValue);
+      .updateResultCell(authSnapshot.login, authSnapshot.password, authSnapshot.snils, currentDocsRow.header[colIndex], saveValue, authSnapshot.adminFio);
   });
 
   document.addEventListener('click', function(e) {
