@@ -973,7 +973,11 @@
     // здесь — ошибка порядка выполнения, а не повод подменять FILE на TEXT.
     if (!editConfig) throw new Error('Конфигурация редактирования ещё не загружена.');
 
-    const fieldConfig = editConfig.fields[headerTitle] || { editable: false, rule: 'TEXT', required: false, isIdentityField: false };
+    const fieldConfig = editConfig.fields[headerTitle] ||
+      Object.values(editConfig.fields).find(config =>
+        Array.isArray(config.aliases) && config.aliases.includes(headerTitle)
+      ) ||
+      { editable: false, rule: 'TEXT', required: false, isIdentityField: false };
     const editRule = editConfig.rules[fieldConfig.rule] || editConfig.rules.TEXT || { regex: '^.*$', special: '', placeholder: '' };
     return { ...editRule, ...fieldConfig, ruleKey: fieldConfig.rule };
   }
@@ -2092,11 +2096,22 @@
   }
 
   function renderDocumentTemplateLink(headerTitle) {
+    const fieldLinks = CLIENT_CONFIG.documentFieldLinks || {};
+    const fieldLink = fieldLinks[headerTitle];
+    if (fieldLink && typeof fieldLink === 'object') {
+      const fieldUrl = typeof fieldLink.url === 'string' ? fieldLink.url.trim() : '';
+      const fieldLabel = typeof fieldLink.label === 'string' ? fieldLink.label.trim() : 'Открыть ссылку';
+      // Внешние ссылки этой конфигурации намеренно ограничены доменом sportregister.ru.
+      if (/^https:\/\/(?:www\.)?sportregister\.ru(?:\/|$)/i.test(fieldUrl)) {
+        return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" data-link-label="${escapeHtmlAttr(fieldLabel)}" href="${escapeHtmlAttr(fieldUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtmlAttr(fieldLabel)}">${escapeHtml(fieldLabel)} ↗</a>`;
+      }
+    }
+
     const urls = CLIENT_CONFIG.documentTemplateUrls || {};
     const templateUrl = typeof urls[headerTitle] === 'string' ? urls[headerTitle].trim() : '';
     if (!/^https:\/\/disk\.yandex\.ru\/i\/[A-Za-z0-9_-]+\/?$/.test(templateUrl)) return '';
 
-    return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" href="${escapeHtmlAttr(templateUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть шаблон документа">Шаблон ↗</a>`;
+    return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" data-link-label="Открыть шаблон документа" href="${escapeHtmlAttr(templateUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть шаблон документа">Шаблон ↗</a>`;
   }
 
   async function showDocsResult(response, expectedSessionToken) {
@@ -2169,8 +2184,9 @@
         const bg = colors[i] || '';
         const style = bg ? `background:${bg};` : '';
         const rule = getFieldEditRule(header[i]);
+        const displayTitle = rule.displayTitle || cleanedTitle;
         const btnClass = rule.editable ? '' : 'non-editable';
-        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(cleanedTitle)}${renderDocumentTemplateLink(header[i])}</span>${renderCellHelpButton(i, rule)}</div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', rule.editable, btnClass, rule)}</div></div>`;
+        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(displayTitle)}${renderDocumentTemplateLink(header[i])}</span>${renderCellHelpButton(i, rule)}</div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', rule.editable, btnClass, rule)}</div></div>`;
       });
       html += '</div></section>';
     });
@@ -2559,9 +2575,10 @@
         // Не мешаем открыть публичный шаблон, даже если активная сессия уже недоступна.
       }
       const columnName = String(templateLink.dataset.documentColumn || '').trim();
+      const linkLabel = String(templateLink.dataset.linkLabel || 'Открыть шаблон документа').trim();
       if (authSnapshot && authSnapshot.logSessionId && columnName) {
         logUserActionClient(
-          `Нажал: Открыть шаблон документа — ${getLogFieldName(columnName)}`,
+          `Нажал: ${linkLabel} — ${getLogFieldName(columnName)}`,
           authSnapshot.logSessionId
         );
       }
