@@ -26,6 +26,16 @@ function getClientConfigScript() {
       const templateUrl = DOCUMENTS_CONFIG.files[fieldName].templateUrl;
       if (templateUrl) urls[fieldName] = templateUrl;
       return urls;
+    }, {}),
+    documentFieldLinks: Object.keys(DOCUMENTS_CONFIG.fieldLinks || {}).reduce((links, fieldName) => {
+      const fieldLink = DOCUMENTS_CONFIG.fieldLinks[fieldName] || {};
+      if (fieldLink.url) {
+        links[fieldName] = {
+          url: fieldLink.url,
+          label: fieldLink.label || 'Открыть ссылку'
+        };
+      }
+      return links;
     }, {})
   };
   return `window.CLIENT_CONFIG = ${JSON.stringify(clientConfig).replace(/</g, '\\u003c')};`;
@@ -797,6 +807,30 @@ function getAthleteDirectoryForClient_() {
 }
 
 /**
+ * Возвращает конфигурацию поля по текущему или прежнему заголовку таблицы.
+ * aliases позволяют переименовать поле в интерфейсе, не теряя совместимость
+ * с существующим заголовком листа «Результат».
+ * @param {string} columnName
+ * @returns {Object|null}
+ */
+function getDocumentFieldConfig_(columnName) {
+  const name = String(columnName || '');
+  if (!name) return null;
+
+  if (Object.prototype.hasOwnProperty.call(EDIT_CONFIG.fields, name)) {
+    return EDIT_CONFIG.fields[name];
+  }
+
+  for (const fieldConfig of Object.values(EDIT_CONFIG.fields)) {
+    if (Array.isArray(fieldConfig.aliases) && fieldConfig.aliases.includes(name)) {
+      return fieldConfig;
+    }
+  }
+
+  return null;
+}
+
+/**
  * Собирает данные строки только по разрешенным колонкам.
  * @param {Array<*>} row Значения строки.
  * @param {string[]} header Заголовки.
@@ -827,7 +861,7 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
     // FILE-поля хранят URL только на сервере. Клиент получает признак наличия,
     // а содержимое файла выдаётся отдельным авторизованным запросом.
     fileStates: allowedCols.map(i => {
-      const fieldConfig = EDIT_CONFIG.fields[header[i]];
+      const fieldConfig = getDocumentFieldConfig_(header[i]);
       return fieldConfig && fieldConfig.rule === 'FILE'
         ? { hasFile: Boolean(formatCellValue(row[i]).trim()) }
         : null;
@@ -1435,7 +1469,7 @@ function isValidRuDate_(value) {
 }
 
 function validateEditableFieldValue_(columnName, value) {
-  const fieldConfig = EDIT_CONFIG.fields[String(columnName || '')];
+  const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig) throw new Error('Поле не настроено для редактирования.');
   if (fieldConfig.editable !== true) throw new Error('Изменение этого поля запрещено.');
 
@@ -1680,7 +1714,7 @@ function movePreviousAttachmentToTrash_(value) {
 function uploadDocumentAttachment(formData) {
   const payload = formData || {};
   const columnName = String(payload.columnName || '');
-  const fieldConfig = EDIT_CONFIG.fields[columnName];
+  const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'FILE' || fieldConfig.editable !== true) {
     throw new Error('Для этого поля прикрепление файла не настроено.');
   }
@@ -1744,7 +1778,7 @@ function revokeExistingAttachmentLinkSharing() {
   if (!sheet || sheet.getLastRow() < 2 || sheet.getLastColumn() < 1) return { checked: 0, revoked: 0, errors: 0 };
   const lastCol = sheet.getLastColumn();
   const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
-  const fileColumns = header.map((name, index) => EDIT_CONFIG.fields[name]?.rule === 'FILE' ? index : -1).filter(index => index >= 0);
+  const fileColumns = header.map((name, index) => getDocumentFieldConfig_(name)?.rule === 'FILE' ? index : -1).filter(index => index >= 0);
   const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, lastCol).getValues();
   const result = { checked: 0, revoked: 0, errors: 0 };
   values.forEach(row => fileColumns.forEach(columnIndex => {
