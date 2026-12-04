@@ -3595,11 +3595,13 @@
             .withFailureHandler(error => {
               if (isTransportFailure(error)) {
                 networkFailureCount++;
-                if (networkFailureCount <= 2) {
+                if (networkFailureCount === 1) {
                   showToast('Связь прервалась. Проверяю результат и при необходимости повторю отправку файла.', 'warning');
-                  setTimeout(checkUploadStatus, 1000 * networkFailureCount);
-                  return;
                 }
+                // Даже после последней повторной отправки сначала проверяем,
+                // не успел ли сервер сохранить файл без возврата ответа.
+                setTimeout(checkUploadStatus, Math.min(1000 * networkFailureCount, 3000));
+                return;
               }
               finishFailure(error);
             })
