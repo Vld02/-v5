@@ -856,6 +856,61 @@ function getAthleteDirectoryForClient_() {
 }
 
 /**
+ * Создаёт короткоживущий пропуск на получение полного справочника.
+ * Пропуск выдаётся только после успешной проверки всех требуемых факторов входа.
+ * @param {string} adminFio Подтверждённое ФИО администратора.
+ * @returns {string}
+ */
+function createAthleteDirectoryAccessToken_(adminFio) {
+  const normalizedAdminFio = String(adminFio || '').trim();
+  if (!canLoadAthleteDirectory_(normalizedAdminFio)) return '';
+
+  const token = Utilities.getUuid();
+  const cacheKey = 'document-athlete-directory-access:' + token;
+  CacheService.getScriptCache().put(cacheKey, JSON.stringify({
+    adminFio: normalizedAdminFio
+  }), 600);
+  return token;
+}
+
+/**
+ * Отдельно загружает полный список для уже авторизованного администратора.
+ * @param {string} accessToken Короткоживущий пропуск, выданный при успешном входе.
+ * @returns {{athleteDirectory?: Array, error?: string}}
+ */
+function loadAthleteDirectoryForClient(accessToken) {
+  const token = String(accessToken || '').trim();
+  if (!token) return { error: 'Не передан доступ к справочнику спортсменов.' };
+
+  const cacheKey = 'document-athlete-directory-access:' + token;
+  const cachedTicket = CacheService.getScriptCache().get(cacheKey);
+  if (!cachedTicket) return { error: 'Срок доступа к справочнику истёк. Выполните вход повторно.' };
+
+  let ticket;
+  try {
+    ticket = JSON.parse(cachedTicket);
+  } catch (_error) {
+    return { error: 'Не удалось проверить доступ к справочнику спортсменов.' };
+  }
+
+  const adminFio = String(ticket && ticket.adminFio || '').trim();
+  if (!canLoadAthleteDirectory_(adminFio)) {
+    return { error: 'Нет разрешения на получение полного справочника спортсменов.' };
+  }
+
+  const startedAt = Date.now();
+  try {
+    const athleteDirectory = getAthleteDirectoryForClient_();
+    logStage('Фоновая загрузка полного справочника спортсменов', startedAt);
+    return { athleteDirectory, adminFio };
+  } catch (error) {
+    Logger.log('Не удалось загрузить полный справочник спортсменов: ' + error.message);
+    logStage('Фоновая загрузка полного справочника спортсменов завершилась ошибкой', startedAt);
+    return { error: 'Не удалось обновить полный список спортсменов.' };
+  }
+}
+
+/**
  * Возвращает конфигурацию поля по текущему или прежнему заголовку таблицы.
  * aliases позволяют переименовать поле в интерфейсе, не теряя совместимость
  * с существующим заголовком листа «Результат».
@@ -997,18 +1052,19 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
   if (options.includeEditConfig === true) response.editConfig = EDIT_CONFIG;
   logStage('Подготовка ответа: добавление конфигурации полей', editConfigStartedAt);
 
-  // Полный справочник отправляется только после активной успешной авторизации
-  // пользователя, чьё подтверждённое ФИО указано в конфигурации.
+  // Для администратора выдаётся короткоживущий пропуск на отдельную
+  // фоновую загрузку полного справочника. Сам список в ответ входа не включается.
   if (options.includeAthleteDirectory === true && canLoadAthleteDirectory_(authIdentity.fio)) {
-    const directoryStartedAt = Date.now();
+    const directoryTicketStartedAt = Date.now();
     try {
-      response.athleteDirectory = getAthleteDirectoryForClient_();
+      response.athleteDirectoryToken = createAthleteDirectoryAccessToken_(authIdentity.fio);
+      if (!response.athleteDirectoryToken) response.athleteDirectoryLoadFailed = true;
     } catch (error) {
-      // Ошибка обновления справочника не должна отменять успешный вход.
-      Logger.log('Не удалось подготовить локальный справочник спортсменов: ' + error.message);
+      // Неудача выдачи пропуска не должна отменять успешный вход.
+      Logger.log('Не удалось выдать доступ к фоновому справочнику спортсменов: ' + error.message);
       response.athleteDirectoryLoadFailed = true;
     }
-    logStage('Подготовка ответа: получение полного справочника', directoryStartedAt);
+    logStage('Подготовка ответа: выдача доступа к справочнику', directoryTicketStartedAt);
   }
 
   logStage('Подготовка ответа: общая длительность', totalStartedAt);
