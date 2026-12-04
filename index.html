@@ -2093,6 +2093,8 @@
           createOpening: automatic,
           initialResult: 'Автоматический вход запущен'
         });
+        // Служебные данные для журнала не передаются дальше в логику интерфейса.
+        if (response && response.logEvent) delete response.logEvent;
         if (requestId !== authRequestSequence) return;
 
         if (response && response.skipped === true) {
