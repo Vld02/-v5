@@ -1716,6 +1716,57 @@
     saveConfirmedDocumentAthlete(response && response.authIdentity, activeAdminFio);
   }
 
+  // Полный справочник загружается после успешного входа отдельным запросом.
+  // Результат применяется только к той же неизменённой сессии, для которой
+  // сервер выдал пропуск: поздний ответ старого пользователя ничего не перезапишет.
+  function loadDocumentAthleteDirectoryInBackground(accessToken, adminFio, sessionToken, identitySnapshot, sessionGeneration) {
+    const token = String(accessToken || '').trim();
+    const authorizedAdminFio = String(adminFio || '').trim();
+    if (!token || !authorizedAdminFio || !sessionToken || !identitySnapshot) return;
+
+    const startedAt = performance.now();
+    const fail = () => {
+      console.info(`[AUTH_CLIENT][${Math.round(performance.now() - startedAt)}ms] Фоновая загрузка справочника не выполнена`);
+      if (!currentAuthSession ||
+          currentAuthSession.sessionToken !== sessionToken ||
+          currentAuthSession.generation !== sessionGeneration ||
+          getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate) !==
+            getLogIdentityKey(identitySnapshot.fio, identitySnapshot.birthDate)) return;
+
+      if (candidateMatchesIdentity(currentAuthSession.identity)) {
+        setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
+      }
+    };
+
+    google.script.run
+      .withSuccessHandler(result => {
+        console.info(`[AUTH_CLIENT][${Math.round(performance.now() - startedAt)}ms] Получен полный справочник спортсменов`);
+        if (!currentAuthSession ||
+            currentAuthSession.sessionToken !== sessionToken ||
+            currentAuthSession.generation !== sessionGeneration ||
+            getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate) !==
+              getLogIdentityKey(identitySnapshot.fio, identitySnapshot.birthDate)) return;
+
+        if (!result || !Array.isArray(result.athleteDirectory) ||
+            !replaceDocumentAthleteDirectory(result.athleteDirectory, authorizedAdminFio)) {
+          fail();
+          return;
+        }
+
+        // Только после успешного сохранения полного списка активируем
+        // административную пометку и пересчитываем связанные права.
+        currentAuthSession.adminFio = authorizedAdminFio;
+        updateTrainingFillAccessFromAuth({
+          canFillTraining: currentAuthSession.serverCanFillTraining === true
+        });
+        if (candidateMatchesIdentity(currentAuthSession.identity)) {
+          renderDocumentAthleteSuggestions();
+        }
+      })
+      .withFailureHandler(fail)
+      .loadAthleteDirectoryForClient(token);
+  }
+
   // Проверка выполняется и при загрузке страницы: старый справочник без срока
   // действия очищается один раз, не затрагивая другие локальные данные.
   clearExpiredDocumentAthleteDirectory();
@@ -2144,10 +2195,13 @@
           return;
         }
 
+        const athleteDirectoryToken = String(response.athleteDirectoryToken || '').trim();
+        const athleteDirectoryLoadFailed = response.athleteDirectoryLoadFailed === true;
+        // Токен нужен только для отдельного фонового запроса и не должен
+        // попадать в карточку документов или другие клиентские обработчики.
+        if (response.athleteDirectoryToken) delete response.athleteDirectoryToken;
         updateDocumentAthleteStoreFromAuthResponse(response, candidate.adminFio);
-        const sessionAdminFio = Array.isArray(response.athleteDirectory)
-          ? String(authIdentity.fio || '').trim()
-          : getActiveDocumentAthleteAdminFio(candidate.adminFio);
+        const sessionAdminFio = getActiveDocumentAthleteAdminFio(candidate.adminFio);
         const identity = {
           fio: String(authIdentity.fio).trim(),
           birthDate: toServerDate(authIdentity.birthDate),
@@ -2201,11 +2255,24 @@
           dom.error.textContent = '';
         }
 
-        if (response && response.athleteDirectoryLoadFailed && candidateStillInFields) {
-          setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
+        if (athleteDirectoryLoadFailed && candidateStillInFields) {
+          setErrorMessage('Вход выполнен, но не удалось запустить обновление полного списка спортсменов.', 'warning');
         }
+        const authenticatedSessionToken = currentAuthSession.sessionToken;
+        const authenticatedSessionGeneration = currentAuthSession.generation;
         stopAuthLoading();
-        showDocsResult(response, currentAuthSession.sessionToken, authRequestStartedAt, responseReceivedAt);
+        showDocsResult(response, authenticatedSessionToken, authRequestStartedAt, responseReceivedAt);
+
+        // Основные данные уже показаны. Получение полного списка не задерживает вход.
+        if (athleteDirectoryToken) {
+          loadDocumentAthleteDirectoryInBackground(
+            athleteDirectoryToken,
+            identity.fio,
+            authenticatedSessionToken,
+            identity,
+            authenticatedSessionGeneration
+          );
+        }
       })
       .withFailureHandler(error => {
         console.info(`[AUTH_CLIENT][${Math.round(performance.now() - authRequestStartedAt)}ms] Основной запрос Apps Script завершился ошибкой`);
