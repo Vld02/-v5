@@ -3496,6 +3496,9 @@
             if (response && response.yandexBackupOk === false) {
               logUserResultClient(`Файл загружен в Google Drive, резервная копия Яндекс Диска не создана: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
               showToast(`Файл «${(response && response.fileName) || 'документ'}» сохранён в Google Drive, но резервная копия на Яндекс Диске не создана.`, 'warning');
+            } else if (response && response.googleChipOk === false) {
+              logUserResultClient(`Файл загружен в оба хранилища, но чип предпросмотра не создан: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+              showToast(`Файл «${(response && response.fileName) || 'документ'}» сохранён в обоих хранилищах. Ссылка в таблице кликабельна, но чип предпросмотра не удалось создать автоматически.`, 'warning');
             } else {
               logUserResultClient(`Файл загружен в Google Drive и Яндекс Диск: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
               showToast(`Файл «${(response && response.fileName) || 'документ'}» сохранён на Google Диск и Яндекс Диск.`);
