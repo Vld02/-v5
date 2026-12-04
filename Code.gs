@@ -2165,10 +2165,136 @@ function testYandexDiskConnection() {
 }
 
 /**
- * Разбирает поле FILE, поддерживая прежние ячейки с одной ссылкой Google.
- * Формат новых ячеек: YANDEX:<app-путь>||GOOGLE:<ссылка>.
+ * Метки служебного блока в примечании FILE-ячейки.
+ * В примечании также остаётся обычная история изменений, созданная сайтом.
+ */
+const ATTACHMENT_STORAGE_NOTE_START = '[DBVv5_ATTACHMENT_STORAGE_V1]';
+const ATTACHMENT_STORAGE_NOTE_END = '[/DBVv5_ATTACHMENT_STORAGE_V1]';
+
+/** Извлекает машинные ссылки из служебного блока примечания. */
+function extractAttachmentStorageValueFromNote_(note) {
+  const text = String(note || '');
+  const start = text.indexOf(ATTACHMENT_STORAGE_NOTE_START);
+  if (start < 0) return '';
+  const contentStart = start + ATTACHMENT_STORAGE_NOTE_START.length;
+  const end = text.indexOf(ATTACHMENT_STORAGE_NOTE_END, contentStart);
+  if (end < 0) return '';
+  return text.slice(contentStart, end).trim();
+}
+
+/** Убирает только служебный блок ссылок, не затрагивая историю изменений в примечании. */
+function removeAttachmentStorageBlockFromNote_(note) {
+  const text = String(note || '');
+  const start = text.indexOf(ATTACHMENT_STORAGE_NOTE_START);
+  if (start < 0) return text.trim();
+  const contentStart = start + ATTACHMENT_STORAGE_NOTE_START.length;
+  const end = text.indexOf(ATTACHMENT_STORAGE_NOTE_END, contentStart);
+  if (end < 0) return text.trim();
+  const before = text.slice(0, start);
+  const after = text.slice(end + ATTACHMENT_STORAGE_NOTE_END.length);
+  return (before + '\n' + after).replace(/^\s+|\s+$/g, '').replace(/\n{3,}/g, '\n\n');
+}
+
+/** Читает адреса из примечания нового формата либо из старого значения ячейки. */
+function getAttachmentStorageValueFromParts_(cellValue, note) {
+  return extractAttachmentStorageValueFromNote_(note) || formatCellValue(cellValue).trim();
+}
+
+/** Возвращает адреса хранения файла с учётом примечания ячейки. */
+function getAttachmentStorageValueFromCell_(cell) {
+  if (!cell) return '';
+  return getAttachmentStorageValueFromParts_(cell.getValue(), cell.getNote());
+}
+
+/**
+ * Записывает технические адреса в служебный блок примечания, сохраняя историю изменений.
+ * Технический блок заменяется целиком, история под ним остаётся.
+ */
+function writeAttachmentStorageNote_(cell, storageValue, historyTimestamp) {
+  const previousAuditNote = removeAttachmentStorageBlockFromNote_(cell.getNote());
+  const historyLine = 'С: ' + historyTimestamp + ', ' + storageValue;
+  const auditNote = historyLine + (previousAuditNote ? '\n' + previousAuditNote : '');
+  cell.setNote(
+    ATTACHMENT_STORAGE_NOTE_START + '\n' +
+    storageValue + '\n' +
+    ATTACHMENT_STORAGE_NOTE_END + '\n' +
+    auditNote
+  );
+}
+
+/**
+ * Создаёт нативный файловый чип Google Таблиц через Sheets API.
+ * Такой чип сохраняет карточку предпросмотра при наведении.
+ */
+function setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, googleUrl) {
+  const spreadsheetId = extractGoogleResourceId_(CONFIG.SPREADSHEET_URL);
+  const endpoint = 'https://sheets.googleapis.com/v4/spreadsheets/' +
+    encodeURIComponent(spreadsheetId) + ':batchUpdate';
+  const requestBody = {
+    requests: [{
+      updateCells: {
+        range: {
+          sheetId: sheet.getSheetId(),
+          startRowIndex: rowIndex - 1,
+          endRowIndex: rowIndex,
+          startColumnIndex: columnIndex - 1,
+          endColumnIndex: columnIndex
+        },
+        rows: [{
+          values: [{
+            userEnteredValue: { stringValue: '@' },
+            chipRuns: [{
+              chip: { richLinkProperties: { uri: googleUrl } }
+            }]
+          }]
+        }],
+        fields: 'userEnteredValue,chipRuns'
+      }
+    }]
+  };
+  const response = UrlFetchApp.fetch(endpoint, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    payload: JSON.stringify(requestBody),
+    muteHttpExceptions: true
+  });
+  const status = response.getResponseCode();
+  if (status < 200 || status >= 300) {
+    throw new Error('Google Sheets API не создал чип (HTTP ' + status + ').');
+  }
+}
+
+/**
+ * Сохраняет FILE-ячейку как нативный Google Drive-чип.
+ * При недоступности Sheets API оставляет обычную кликабельную ссылку.
+ * @returns {{googleChipOk:boolean}}
+ */
+function saveAttachmentStorageCell_(sheet, rowIndex, columnIndex, storageValue, historyTimestamp) {
+  const storage = parseAttachmentStorageValue_(storageValue);
+  if (!storage.googleUrl) throw new Error('Для прикреплённого файла отсутствует ссылка Google Drive.');
+  const cell = sheet.getRange(rowIndex, columnIndex);
+  writeAttachmentStorageNote_(cell, storageValue, historyTimestamp);
+
+  try {
+    setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, storage.googleUrl);
+    return { googleChipOk: true };
+  } catch (error) {
+    Logger.log('Не удалось создать предпросмотр Google Drive-чипа: ' + error.message);
+    const linkValue = SpreadsheetApp.newRichTextValue()
+      .setText(storage.googleUrl)
+      .setLinkUrl(storage.googleUrl)
+      .build();
+    cell.setRichTextValue(linkValue);
+    return { googleChipOk: false };
+  }
+}
+
+/**
+ * Удаляет прежние копии вложения после успешной записи новых ссылок.
+ * Старую копию Яндекса сохраняем, если новая резервная копия не создана.
  * @param {*} value
- * @returns {{yandexPath:string,googleUrl:string}}
+ * @param {{deleteYandex?:boolean,keepYandexPath?:string}} [options]
  */
 function parseAttachmentStorageValue_(value) {
   const raw = String(value || '').trim();
@@ -2275,6 +2401,8 @@ function uploadDocumentAttachment(formData) {
 
     const rowIndex = i + 2;
     const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
+    const targetCell = sheet.getRange(rowIndex, targetCol + 1);
+    const previousStorageValue = getAttachmentStorageValueFromCell_(targetCell);
     const folderName = renderAttachmentTemplate_(DOCUMENTS_CONFIG.userFolder, header, row);
     const fileTemplate = fieldConfig.file;
     if (!fileTemplate || typeof fileTemplate.template !== 'string' || !fileTemplate.template) {
@@ -2306,11 +2434,13 @@ function uploadDocumentAttachment(formData) {
 
     const newStorageValue = buildAttachmentStorageValue_(yandexPath, googleUrl);
     const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, CONFIG.DATE_FORMAT + ' HH:mm:ss');
-    setValueWithSiteEditNote_(sheet.getRange(rowIndex, targetCol + 1), newStorageValue, historyTimestamp);
+    const cellSaveStatus = saveAttachmentStorageCell_(
+      sheet, rowIndex, targetCol + 1, newStorageValue, historyTimestamp
+    );
 
     // Удаляем предыдущие копии только после того, как новая запись сохранена.
     // Если Яндекс не создал новую копию, старую резервную копию не трогаем.
-    movePreviousAttachmentToTrash_(row[targetCol], {
+    movePreviousAttachmentToTrash_(previousStorageValue, {
       deleteYandex: Boolean(yandexPath),
       keepYandexPath: yandexPath
     });
@@ -2320,7 +2450,8 @@ function uploadDocumentAttachment(formData) {
       fileName: uploadedGoogleFile.getName(),
       fileState: { hasFile: true },
       yandexBackupOk: Boolean(yandexPath),
-      yandexBackupError: yandexBackupError
+      yandexBackupError: yandexBackupError,
+      googleChipOk: cellSaveStatus.googleChipOk
     };
   }
 
@@ -2339,14 +2470,25 @@ function revokeExistingAttachmentLinkSharing() {
   const lastCol = sheet.getLastColumn();
   const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
   const fileColumns = header.map((name, index) => getDocumentFieldConfig_(name)?.rule === 'FILE' ? index : -1).filter(index => index >= 0);
-  const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, lastCol).getValues();
+  const dataRange = sheet.getRange(2, 1, sheet.getLastRow() - 1, lastCol);
+  const values = dataRange.getValues();
+  const notes = dataRange.getNotes();
   const result = { checked: 0, revoked: 0, errors: 0 };
-  values.forEach(row => fileColumns.forEach(columnIndex => {
-    const match = formatCellValue(row[columnIndex]).match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
-    if (!match) return;
+
+  values.forEach((row, rowOffset) => fileColumns.forEach(columnIndex => {
+    const storageValue = getAttachmentStorageValueFromParts_(row[columnIndex], notes[rowOffset][columnIndex]);
+    const storage = parseAttachmentStorageValue_(storageValue);
+    let fileId = '';
+    try {
+      if (storage.googleUrl) fileId = extractGoogleResourceId_(storage.googleUrl);
+    } catch (_error) {
+      return;
+    }
+    if (!fileId) return;
+
     result.checked++;
     try {
-      DriveApp.getFileById(match[1]).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+      DriveApp.getFileById(fileId).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
       result.revoked++;
     } catch (error) {
       result.errors++;
@@ -2386,7 +2528,8 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
     const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
     if (rowSnils && rowSnils !== normalizedSnils) continue;
 
-    const storageValue = formatCellValue(sheet.getRange(i + 2, targetCol + 1).getValue()).trim();
+    const attachmentCell = sheet.getRange(i + 2, targetCol + 1);
+    const storageValue = getAttachmentStorageValueFromCell_(attachmentCell);
     const storage = parseAttachmentStorageValue_(storageValue);
     let yandexError = null;
     if (storage.yandexPath) {
