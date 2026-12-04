@@ -2244,6 +2244,7 @@ function setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, googleUrl) {
           values: [{
             userEnteredValue: { stringValue: '@' },
             chipRuns: [{
+              startIndex: 0,
               chip: { richLinkProperties: { uri: googleUrl } }
             }]
           }]
