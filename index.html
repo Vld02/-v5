@@ -2201,7 +2201,9 @@
         // попадать в карточку документов или другие клиентские обработчики.
         if (response.athleteDirectoryToken) delete response.athleteDirectoryToken;
         updateDocumentAthleteStoreFromAuthResponse(response, candidate.adminFio);
-        const sessionAdminFio = getActiveDocumentAthleteAdminFio(candidate.adminFio);
+        const sessionAdminFio = Array.isArray(response.athleteDirectory)
+          ? String(authIdentity.fio || '').trim()
+          : getActiveDocumentAthleteAdminFio(candidate.adminFio);
         const identity = {
           fio: String(authIdentity.fio).trim(),
           birthDate: toServerDate(authIdentity.birthDate),
