@@ -3311,7 +3311,7 @@
         if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         showToast(`Ошибка: ${(error && error.message) || 'Не удалось открыть файл.'}`, 'error');
       })
-      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
+      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName, docsRowSnapshot.sourceRowIndex);
   }
 
   async function copyDocumentCellValue(colIndex, button) {
@@ -3416,7 +3416,7 @@
         logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
         showToast(`Ошибка: ${message}`, 'error');
       })
-      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
+      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName, docsRowSnapshot.sourceRowIndex);
   }
 
   function showAttachmentReplacementDialog(onConfirm) {
@@ -3465,6 +3465,7 @@
       addHiddenField('snils', authSnapshot.snils);
       addHiddenField('adminFio', authSnapshot.adminFio || '');
       addHiddenField('columnName', columnName);
+      addHiddenField('sourceRowIndex', docsRowSnapshot.sourceRowIndex || '');
 
       const fileInput = document.createElement('input');
       fileInput.type = 'file';
