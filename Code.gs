@@ -571,40 +571,6 @@ function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
 }
 
 /**
- * Одним вызовом браузера фиксирует открытие сайта и выполняет автоматический вход.
- * Запись открытия создаётся до проверки реквизитов и используется для её результата.
- * @returns {Object}
- */
-function openSiteAndCheckLogin(login, password, clientInfo = {}, snils = '', sessionId = '', adminFio = '') {
-  const totalStartedAt = Date.now();
-  const hasCredentials = Boolean(String(login || '').trim() && String(password || '').trim());
-
-  const openStartedAt = Date.now();
-  logPageOpen({
-    login,
-    password,
-    snils,
-    adminFio,
-    clientInfo,
-    initialResult: hasCredentials
-      ? 'Автоматический вход запущен'
-      : 'Автоматический вход пропущен: не заполнены ФИО или дата рождения'
-  }, sessionId, true);
-  logStage('Автоматический вход: запись открытия завершена', openStartedAt);
-
-  if (!hasCredentials) {
-    logStage('Автоматический вход: полное выполнение без проверки реквизитов', totalStartedAt);
-    return { skipped: true };
-  }
-
-  const authStartedAt = Date.now();
-  const response = checkLogin(login, password, clientInfo, snils, sessionId, adminFio);
-  logStage('Автоматический вход: проверка реквизитов и подготовка ответа', authStartedAt);
-  logStage('Автоматический вход: полное выполнение на сервере', totalStartedAt);
-  return response;
-}
-
-/**
  * Дописывает IP в уже созданную строку сессии.
  * Вызывается отдельно после фонового получения IP и не участвует в авторизации.
  */
@@ -650,7 +616,7 @@ function logAuthAttempt(payload = {}) {
     if (!sheet) return;
 
     const rowLookupStartedAt = Date.now();
-    const rowIndex = ensureSessionLogRow_(sheet, payload, payload.sessionId, false);
+    const rowIndex = ensureSessionLogRow_(sheet, payload, payload.sessionId, payload.createOpening === true);
     logStage('Журнал результата авторизации: поиск строки сессии', rowLookupStartedAt);
     if (rowIndex >= 2) {
       const adminStartedAt = Date.now();
@@ -1066,6 +1032,25 @@ function logStage(stage, startedAt) {
  * @param {Object} [clientInfo={}] Данные об устройстве.
  * @returns {Object}
  */
+/**
+ * Прикрепляет к ответу событие для отдельной фоновой записи журнала.
+ * Тихие проверки не должны создавать записи.
+ */
+function attachAuthLogEvent_(response, clientInfo, status, adminFio = '') {
+  if (clientInfo && clientInfo.silent) return response;
+  return Object.assign({}, response, {
+    logEvent: {
+      status: String(status || ''),
+      adminFio: String(adminFio || '').trim()
+    }
+  });
+}
+
+/**
+ * Проверяет реквизиты и возвращает данные спортсмена.
+ * Запись результата в журнал выполняется браузером отдельным фоновым вызовом
+ * после получения этого ответа и не задерживает авторизацию.
+ */
 function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = '', adminFio = '') {
   const startedAt = Date.now();
   logStage('Начало checkLogin', startedAt);
@@ -1075,8 +1060,10 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
   logStage('checkLogin: получение листа «Результат»', sheetOpenStartedAt);
 
   if (!sheet) {
-    logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: 'Лист не найден' });
-    return { error: 'Лист с результатами не найден.' };
+    return attachAuthLogEvent_(
+      { error: 'Лист с результатами не найден.' },
+      clientInfo, 'Лист не найден', adminFio
+    );
   }
 
   const boundsStartedAt = Date.now();
@@ -1085,8 +1072,10 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
   logStage(`checkLogin: границы листа rows=${lastRow}, cols=${lastCol}`, boundsStartedAt);
 
   if (lastRow < 2 || lastCol < 1) {
-    logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: 'Таблица пуста' });
-    return { error: 'Таблица пуста.' };
+    return attachAuthLogEvent_(
+      { error: 'Таблица пуста.' },
+      clientInfo, 'Таблица пуста', adminFio
+    );
   }
 
   const headerStartedAt = Date.now();
@@ -1104,8 +1093,10 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
     authCols = getAuthColumnIndexes(header);
     allowedCols = getAllowedColumnIndexes(headerColors);
   } catch (_error) {
-    logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: 'Ошибка конфигурации столбцов' });
-    return { error: 'Ошибка структуры таблицы.' };
+    return attachAuthLogEvent_(
+      { error: 'Ошибка структуры таблицы.' },
+      clientInfo, 'Ошибка конфигурации столбцов', adminFio
+    );
   }
 
   const rowCount = lastRow - 1;
@@ -1126,14 +1117,20 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
       const matchedFio = formatCellValue(logins[i][0]).trim();
       const logAdminFio = canLoadAthleteDirectory_(matchedFio) ? matchedFio : adminFio;
       logStage(`checkLogin: найдено совпадение на строке ${i + 2}`, searchStartedAt);
+
       if (rowSnils && rowSnils !== expectedSnils) {
         const snilsVisible = Boolean(clientInfo.snilsVisible);
         const snilsStatus = expectedSnils && snilsVisible ? 'Неверный СНИЛС' : 'Требуется ввод СНИЛС';
-        const journalStartedAt = Date.now();
-        logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: snilsStatus });
-        logStage('checkLogin: журналирование результата проверки СНИЛС', journalStartedAt);
-        logStage(expectedSnils && snilsVisible ? 'Совпадение найдено, СНИЛС неверный' : 'Совпадение найдено, требуется СНИЛС', startedAt);
-        return { requiresSnils: true, snilsError: expectedSnils && snilsVisible ? 'invalid' : 'required' };
+        logStage(
+          expectedSnils && snilsVisible
+            ? 'Совпадение найдено, СНИЛС неверный'
+            : 'Совпадение найдено, требуется СНИЛС',
+          startedAt
+        );
+        return attachAuthLogEvent_({
+          requiresSnils: true,
+          snilsError: expectedSnils && snilsVisible ? 'invalid' : 'required'
+        }, clientInfo, snilsStatus, logAdminFio);
       }
 
       const rowIndex = i + 2;
@@ -1146,29 +1143,24 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
       const rowBackgrounds = sheet.getRange(rowIndex, 1, 1, lastCol).getBackgrounds()[0];
       logStage('checkLogin: чтение цветов найденной строки', rowColorsStartedAt);
 
-      const journalStartedAt = Date.now();
-      logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Удачный вход' });
-      logStage('checkLogin: журналирование успешного входа', journalStartedAt);
-
       const responseStartedAt = Date.now();
       const response = prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
-          includeAthleteDirectory: clientInfo.silent !== true,
-          includeEditConfig: clientInfo.silent !== true
-        });
+        includeAthleteDirectory: clientInfo.silent !== true,
+        includeEditConfig: clientInfo.silent !== true
+      });
       logStage('checkLogin: полная подготовка ответа после совпадения', responseStartedAt);
       logStage('checkLogin: полное выполнение', startedAt);
-      return response;
+      return attachAuthLogEvent_(response, clientInfo, 'Удачный вход', logAdminFio);
     }
   }
 
   logStage('checkLogin: перебор строк без совпадения', searchStartedAt);
-  const journalStartedAt = Date.now();
-  logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio, status: 'Неудачный вход: ФИО/дата' });
-  logStage('checkLogin: журналирование неудачного входа', journalStartedAt);
   logStage('Совпадение не найдено', startedAt);
-  return { error: 'Неправильно введены ФИО или дата рождения.' };
+  return attachAuthLogEvent_(
+    { error: 'Неправильно введены ФИО или дата рождения.' },
+    clientInfo, 'Неудачный вход: ФИО/дата', adminFio
+  );
 }
-
 
 /**
  * Второй фактор: проверка СНИЛС после успешного совпадения ФИО и даты рождения.
