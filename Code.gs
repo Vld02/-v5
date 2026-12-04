@@ -2293,75 +2293,24 @@ function buildAttachmentStorageNote_(cell, storageValue, historyTimestamp) {
 }
 
 /**
- * Создаёт нативный файловый чип Google Таблиц через Sheets API.
- * Такой чип сохраняет карточку предпросмотра при наведении.
+ * Сохраняет адреса хранения в примечании и обычную ссылку с именем файла.
+ * Специальные файловые чипы Google Таблиц не используются.
+ * @returns {boolean}
  */
-function setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, googleUrl, note) {
-  const spreadsheetId = extractGoogleResourceId_(CONFIG.SPREADSHEET_URL);
-  const endpoint = 'https://sheets.googleapis.com/v4/spreadsheets/' +
-    encodeURIComponent(spreadsheetId) + ':batchUpdate';
-  const requestBody = {
-    requests: [{
-      updateCells: {
-        range: {
-          sheetId: sheet.getSheetId(),
-          startRowIndex: rowIndex - 1,
-          endRowIndex: rowIndex,
-          startColumnIndex: columnIndex - 1,
-          endColumnIndex: columnIndex
-        },
-        rows: [{
-          values: [{
-            userEnteredValue: { stringValue: '@' },
-            chipRuns: [{
-              startIndex: 0,
-              chip: { richLinkProperties: { uri: googleUrl } }
-            }],
-            note: note
-          }]
-        }],
-        fields: 'userEnteredValue,chipRuns,note'
-      }
-    }]
-  };
-  const response = UrlFetchApp.fetch(endpoint, {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-    payload: JSON.stringify(requestBody),
-    muteHttpExceptions: true
-  });
-  const status = response.getResponseCode();
-  if (status < 200 || status >= 300) {
-    throw new Error('Google Sheets API не создал чип (HTTP ' + status + ').');
-  }
-}
-
-/**
- * Сохраняет FILE-ячейку как нативный Google Drive-чип.
- * При недоступности Sheets API оставляет обычную кликабельную ссылку.
- * @returns {{googleChipOk:boolean}}
- */
-function saveAttachmentStorageCell_(sheet, rowIndex, columnIndex, storageValue, historyTimestamp) {
+function saveAttachmentStorageCell_(sheet, rowIndex, columnIndex, storageValue, historyTimestamp, fileName) {
   const storage = parseAttachmentStorageValue_(storageValue);
   if (!storage.googleUrl) throw new Error('Для прикреплённого файла отсутствует ссылка Google Drive.');
   const cell = sheet.getRange(rowIndex, columnIndex);
   const note = buildAttachmentStorageNote_(cell, storageValue, historyTimestamp);
+  const linkText = String(fileName || 'Открыть файл');
+  const linkValue = SpreadsheetApp.newRichTextValue()
+    .setText(linkText)
+    .setLinkUrl(storage.googleUrl)
+    .build();
 
-  try {
-    // Один Sheets API-запрос записывает примечание и чип предпросмотра одновременно.
-    setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, storage.googleUrl, note);
-    return { googleChipOk: true };
-  } catch (error) {
-    Logger.log('Не удалось создать предпросмотр Google Drive-чипа: ' + error.message);
-    cell.setNote(note);
-    const linkValue = SpreadsheetApp.newRichTextValue()
-      .setText(storage.googleUrl)
-      .setLinkUrl(storage.googleUrl)
-      .build();
-    cell.setRichTextValue(linkValue);
-    return { googleChipOk: false };
-  }
+  cell.setRichTextValue(linkValue);
+  cell.setNote(note);
+  return true;
 }
 
 /**
@@ -2435,7 +2384,7 @@ function movePreviousAttachmentToTrash_(value, options = {}) {
  * Загружает основной файл в Google Drive и пытается создать резервную копию на Яндекс Диске.
  * В ячейке хранится единая запись с двумя адресами; ошибка Яндекса не отменяет Google-загрузку.
  * @param {{login:string,password:string,snils:string,adminFio?:string,columnName:string,attachmentFile:GoogleAppsScript.Base.Blob}} formData
- * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean},yandexBackupOk:boolean,yandexBackupError?:string,googleChipOk:boolean}}
+ * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean},yandexBackupOk:boolean,yandexBackupError?:string}}
  */
 /**
  * Создаёт короткий ключ для идемпотентной загрузки вложения.
@@ -2619,10 +2568,10 @@ function uploadDocumentAttachmentInternal_(formData) {
     const newStorageValue = buildAttachmentStorageValue_(yandexPath, googleUrl);
     const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, CONFIG.DATE_FORMAT + ' HH:mm:ss');
     const tableStartedAt = Date.now();
-    const cellSaveStatus = saveAttachmentStorageCell_(
-      sheet, rowIndex, targetCol + 1, newStorageValue, historyTimestamp
+    saveAttachmentStorageCell_(
+      sheet, rowIndex, targetCol + 1, newStorageValue, historyTimestamp, uploadedGoogleFile.getName()
     );
-    logAttachmentStage_('UPLOAD', 'Запись адресов и чипа в таблицу', tableStartedAt);
+    logAttachmentStage_('UPLOAD', 'Запись адресов и ссылки в таблицу', tableStartedAt);
 
     // Удаляем предыдущие копии только после того, как новая запись сохранена.
     // Если Яндекс не создал новую копию, старую резервную копию не трогаем.
@@ -2639,8 +2588,7 @@ function uploadDocumentAttachmentInternal_(formData) {
       fileName: uploadedGoogleFile.getName(),
       fileState: { hasFile: true },
       yandexBackupOk: Boolean(yandexPath),
-      yandexBackupError: yandexBackupError,
-      googleChipOk: cellSaveStatus.googleChipOk
+      yandexBackupError: yandexBackupError
     };
 }
 
