@@ -2422,7 +2422,8 @@ function beginAttachmentUploadRequest_(requestId) {
 
     cache.put(key, JSON.stringify({
       status: 'pending',
-      startedAt: Date.now()
+      startedAt: Date.now(),
+      copies: 0
     }), 420);
     return { status: 'started', key };
   } finally {
@@ -2445,12 +2446,39 @@ function getAttachmentUploadRequestStatus(requestId) {
   try {
     const saved = JSON.parse(raw);
     if (saved.status === 'complete') return { status: 'complete', result: saved.result };
-    if (saved.status === 'failed') return { status: 'failed', message: saved.message || 'Не удалось сохранить файл.' };
-    if (saved.status === 'pending') return { status: 'pending' };
+    if (saved.status === 'failed') return {
+      status: 'failed',
+      message: saved.message || 'Не удалось сохранить файл.',
+      copies: Number(saved.copies) || 0
+    };
+    if (saved.status === 'pending') return {
+      status: 'pending',
+      copies: Number(saved.copies) || 0
+    };
   } catch (_error) {
     cache.remove(key);
   }
   return { status: 'missing' };
+}
+
+/**
+ * Обновляет число подтверждённых копий во время загрузки.
+ * Ошибка кэширования не должна прерывать само сохранение файла.
+ */
+function updateAttachmentUploadCopies_(requestId, copies) {
+  const key = getAttachmentUploadRequestCacheKey_(requestId);
+  if (!key) return;
+  try {
+    const cache = CacheService.getScriptCache();
+    const raw = cache.get(key);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.status !== 'pending') return;
+    saved.copies = Math.max(Number(saved.copies) || 0, Math.min(2, Math.max(0, Number(copies) || 0)));
+    cache.put(key, JSON.stringify(saved), 420);
+  } catch (error) {
+    Logger.log('Не удалось обновить состояние копий вложения: ' + error.message);
+  }
 }
 
 /**
@@ -2479,10 +2507,16 @@ function uploadDocumentAttachment(formData) {
     }
     return result;
   } catch (error) {
+    let confirmedCopies = 0;
+    try {
+      const currentState = cache.get(request.key);
+      if (currentState) confirmedCopies = Number(JSON.parse(currentState).copies) || 0;
+    } catch (_stateError) {}
     try {
       cache.put(request.key, JSON.stringify({
         status: 'failed',
-        message: String(error && error.message || error || 'Не удалось сохранить файл.')
+        message: String(error && error.message || error || 'Не удалось сохранить файл.'),
+        copies: confirmedCopies
       }), 21600);
     } catch (cacheError) {
       Logger.log('Не удалось сохранить ошибку идентификатора загрузки: ' + cacheError.message);
@@ -2550,6 +2584,7 @@ function uploadDocumentAttachmentInternal_(formData) {
     file.setName(finalFileName);
     const uploadedGoogleFile = destinationFolder.createFile(file);
     const googleUrl = uploadedGoogleFile.getUrl();
+    updateAttachmentUploadCopies_(payload.uploadRequestId, 1);
     logAttachmentStage_('UPLOAD', 'Сохранение на Google Диск', googleStartedAt);
 
     let yandexPath = '';
@@ -2559,6 +2594,7 @@ function uploadDocumentAttachmentInternal_(formData) {
       // Если запись нового пути в таблицу не удастся, прежний путь всё равно будет указывать на актуальный файл.
       const yandexStartedAt = Date.now();
       yandexPath = uploadAttachmentToYandexDisk_(file, folderName, finalFileName, fileBytes);
+      if (yandexPath) updateAttachmentUploadCopies_(payload.uploadRequestId, 2);
       logAttachmentStage_('UPLOAD', 'Сохранение на Яндекс Диск', yandexStartedAt);
     } catch (error) {
       yandexBackupError = String(error && error.message || error || 'Неизвестная ошибка Яндекс Диска');
