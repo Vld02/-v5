@@ -1940,28 +1940,284 @@ function getOrCreateUserAttachmentsFolder_(rootFolder, folderName) {
   return folders.hasNext() ? folders.next() : rootFolder.createFolder(folderName);
 }
 
+
 /**
- * Перемещает заменяемый файл приложения в корзину, если в ячейке есть ссылка Drive.
- * @param {*} value URL прежнего файла.
+ * Возвращает серверный OAuth-токен Яндекс Диска.
+ * Токен хранится только в свойствах скрипта и не передаётся браузеру.
+ * @returns {string}
  */
-function movePreviousAttachmentToTrash_(value) {
-  const url = String(value || '');
-  const match = url.match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
+function getYandexDiskOAuthToken_() {
+  const token = String(PropertiesService.getScriptProperties().getProperty('YANDEX_DISK_OAUTH_TOKEN') || '').trim();
+  if (!token) throw new Error('Не настроен OAuth-токен Яндекс Диска в свойствах скрипта.');
+  return token;
+}
+
+/**
+ * Формирует понятную ошибку по HTTP-ответу Яндекс Диска.
+ * @param {GoogleAppsScript.URL_Fetch.HTTPResponse} response
+ * @param {string} action
+ * @returns {Error}
+ */
+function yandexDiskResponseError_(response, action) {
+  const status = response.getResponseCode();
+  let detail = '';
+  try {
+    const data = JSON.parse(response.getContentText());
+    detail = String(data.description || data.message || data.error_description || data.error || '');
+  } catch (_error) {}
+  return new Error('Яндекс Диск: ' + action + ' — ' + (detail || ('HTTP ' + status)) + '.');
+}
+
+/**
+ * Подготавливает безопасный компонент пути Яндекс Диска.
+ * @param {*} value
+ * @returns {string}
+ */
+function sanitizeYandexDiskPathPart_(value) {
+  const part = String(value || '')
+    .replace(/[\/\\\u0000-\u001f]/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/[. ]+$/g, '')
+    .trim()
+    .slice(0, 200);
+  if (!part || part === '.' || part === '..') {
+    throw new Error('Не удалось сформировать имя файла или папки для Яндекс Диска.');
+  }
+  return part;
+}
+
+/**
+ * Создаёт папку приложения или пользовательскую папку на Яндекс Диске.
+ * Ответ 409 означает, что такая папка уже существует.
+ * @param {string} path
+ * @param {string} token
+ */
+function ensureYandexDiskFolder_(path, token) {
+  const url = 'https://cloud-api.yandex.net/v1/disk/resources?path=' + encodeURIComponent(path);
+  const response = UrlFetchApp.fetch(url, {
+    method: 'put',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  const status = response.getResponseCode();
+  if (status === 201 || status === 409) return;
+  throw yandexDiskResponseError_(response, 'создание папки');
+}
+
+/**
+ * Загружает резервную копию файла в папку приложения Яндекс Диска.
+ * @param {GoogleAppsScript.Base.Blob} blob
+ * @param {string} userFolderName
+ * @param {string} fileName
+ * @returns {string} Путь app:/..., который записывается в ячейку.
+ */
+function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName) {
+  const token = getYandexDiskOAuthToken_();
+  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
+  const userFolder = sanitizeYandexDiskPathPart_(userFolderName);
+  const safeFileName = sanitizeYandexDiskPathPart_(fileName);
+  const userPath = rootPath + '/' + userFolder;
+  const filePath = userPath + '/' + safeFileName;
+
+  ensureYandexDiskFolder_(rootPath, token);
+  ensureYandexDiskFolder_(userPath, token);
+
+  // Сначала API выдаёт временный адрес для PUT-загрузки.
+  const linkUrl = 'https://cloud-api.yandex.net/v1/disk/resources/upload?path=' +
+    encodeURIComponent(filePath) + '&overwrite=true';
+  const linkResponse = UrlFetchApp.fetch(linkUrl, {
+    method: 'get',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  if (linkResponse.getResponseCode() !== 200) {
+    throw yandexDiskResponseError_(linkResponse, 'получение адреса загрузки');
+  }
+
+  let uploadInfo;
+  try {
+    uploadInfo = JSON.parse(linkResponse.getContentText());
+  } catch (_error) {
+    throw new Error('Яндекс Диск вернул некорректный адрес загрузки.');
+  }
+  if (!uploadInfo || !uploadInfo.href) {
+    throw new Error('Яндекс Диск не вернул адрес загрузки файла.');
+  }
+
+  const uploadResponse = UrlFetchApp.fetch(uploadInfo.href, {
+    method: 'put',
+    contentType: blob.getContentType() || 'application/octet-stream',
+    payload: blob.getBytes(),
+    muteHttpExceptions: true,
+    timeoutSeconds: 300
+  });
+  const uploadStatus = uploadResponse.getResponseCode();
+  // 202 означает, что файл принят сервисом и будет сохранён асинхронно.
+  if (uploadStatus !== 201 && uploadStatus !== 202) {
+    throw yandexDiskResponseError_(uploadResponse, 'загрузка резервной копии');
+  }
+  return filePath;
+}
+
+/**
+ * Получает содержимое файла с Яндекс Диска по постоянному app:-пути.
+ * @param {string} filePath
+ * @returns {{fileName:string,mimeType:string,base64:string}}
+ */
+function getAttachmentFromYandexDisk_(filePath) {
+  const token = getYandexDiskOAuthToken_();
+  const url = 'https://cloud-api.yandex.net/v1/disk/resources/download?path=' + encodeURIComponent(filePath);
+  const linkResponse = UrlFetchApp.fetch(url, {
+    method: 'get',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  if (linkResponse.getResponseCode() !== 200) {
+    throw yandexDiskResponseError_(linkResponse, 'получение адреса скачивания');
+  }
+
+  let downloadInfo;
+  try {
+    downloadInfo = JSON.parse(linkResponse.getContentText());
+  } catch (_error) {
+    throw new Error('Яндекс Диск вернул некорректный адрес скачивания.');
+  }
+  if (!downloadInfo || !downloadInfo.href) {
+    throw new Error('Яндекс Диск не вернул адрес скачивания файла.');
+  }
+
+  const fileResponse = UrlFetchApp.fetch(downloadInfo.href, {
+    method: 'get',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true,
+    followRedirects: true,
+    timeoutSeconds: 300
+  });
+  if (fileResponse.getResponseCode() !== 200) {
+    throw yandexDiskResponseError_(fileResponse, 'скачивание файла');
+  }
+
+  let fileName = String(filePath).split('/').pop() || 'document';
+  try { fileName = decodeURIComponent(fileName); } catch (_error) {}
+  const blob = fileResponse.getBlob();
+  return {
+    fileName,
+    mimeType: blob.getContentType() || 'application/octet-stream',
+    base64: Utilities.base64Encode(fileResponse.getContent())
+  };
+}
+
+/**
+ * Удаляет прежнюю копию файла на Яндекс Диске в корзину.
+ * @param {string} filePath
+ */
+function moveYandexAttachmentToTrash_(filePath) {
+  const token = getYandexDiskOAuthToken_();
+  const url = 'https://cloud-api.yandex.net/v1/disk/resources?path=' + encodeURIComponent(filePath);
+  const response = UrlFetchApp.fetch(url, {
+    method: 'delete',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  const status = response.getResponseCode();
+  if (status === 204 || status === 202 || status === 200 || status === 404) return;
+  throw yandexDiskResponseError_(response, 'удаление прежней резервной копии');
+}
+
+/**
+ * Проверяет OAuth-токен и доступ к папке приложения.
+ * Запускается вручную из редактора Apps Script; файлы не загружает.
+ * @returns {{ok:boolean,folder:string}}
+ */
+function testYandexDiskConnection() {
+  const token = getYandexDiskOAuthToken_();
+  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
+  ensureYandexDiskFolder_(rootPath, token);
+  const url = 'https://cloud-api.yandex.net/v1/disk/resources?path=' + encodeURIComponent('app:/');
+  const response = UrlFetchApp.fetch(url, {
+    method: 'get',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  if (response.getResponseCode() !== 200) {
+    throw yandexDiskResponseError_(response, 'проверка доступа к папке приложения');
+  }
+  Logger.log('Подключение к Яндекс Диску успешно. Папка: ' + rootPath);
+  return { ok: true, folder: rootPath };
+}
+
+/**
+ * Разбирает поле FILE, поддерживая прежние ячейки с одной ссылкой Google.
+ * Формат новых ячеек: YANDEX:<app-путь>||GOOGLE:<ссылка>.
+ * @param {*} value
+ * @returns {{yandexPath:string,googleUrl:string}}
+ */
+function parseAttachmentStorageValue_(value) {
+  const raw = String(value || '').trim();
+  const result = { yandexPath: '', googleUrl: '' };
+  if (!raw) return result;
+
+  raw.split('||').forEach(part => {
+    const item = String(part || '').trim();
+    if (item.indexOf('YANDEX:') === 0) {
+      result.yandexPath = item.slice('YANDEX:'.length).trim();
+    } else if (item.indexOf('GOOGLE:') === 0) {
+      result.googleUrl = item.slice('GOOGLE:'.length).trim();
+    } else if (!result.googleUrl && /drive\.google\.com/i.test(item)) {
+      // Совместимость с прежним форматом, где в ячейке лежал только URL.
+      result.googleUrl = item;
+    }
+  });
+  return result;
+}
+
+/**
+ * Собирает значение одной ячейки из двух независимых адресов хранения.
+ * @param {string} yandexPath
+ * @param {string} googleUrl
+ * @returns {string}
+ */
+function buildAttachmentStorageValue_(yandexPath, googleUrl) {
+  const parts = [];
+  if (yandexPath) parts.push('YANDEX:' + yandexPath);
+  if (googleUrl) parts.push('GOOGLE:' + googleUrl);
+  return parts.join('||');
+}
+
+/**
+ * Удаляет прежние копии вложения после успешной записи новых ссылок.
+ * Старую копию Яндекса сохраняем, если новая резервная копия не создана.
+ * @param {*} value
+ * @param {{deleteYandex?:boolean,keepYandexPath?:string}} [options]
+ */
+function movePreviousAttachmentToTrash_(value, options = {}) {
+  const refs = parseAttachmentStorageValue_(value);
+  if (refs.yandexPath &&
+      options.deleteYandex !== false &&
+      refs.yandexPath !== String(options.keepYandexPath || '')) {
+    try {
+      moveYandexAttachmentToTrash_(refs.yandexPath);
+    } catch (error) {
+      Logger.log('Не удалось переместить прежнюю копию Яндекс Диска в корзину: ' + error.message);
+    }
+  }
+
+  const match = String(refs.googleUrl || '').match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
   if (!match) return;
   try {
     DriveApp.getFileById(match[1]).setTrashed(true);
   } catch (error) {
     // Старый файл уже мог быть удалён или быть недоступным; новый файл остаётся валидным.
-    Logger.log(`Не удалось переместить прежнее вложение в корзину: ${error.message}`);
+    Logger.log('Не удалось переместить прежнее вложение Google Диска в корзину: ' + error.message);
   }
 }
 
+
 /**
- * Загружает файл для FILE-поля и сохраняет его URL в той же ячейке.
- * Это делает состояние файла частью данных строки; обычное текстовое
- * сохранение после загрузки не требуется.
+ * Загружает основной файл в Google Drive и пытается создать резервную копию на Яндекс Диске.
+ * В ячейке хранится единая запись с двумя адресами; ошибка Яндекса не отменяет Google-загрузку.
  * @param {{login:string,password:string,snils:string,adminFio?:string,columnName:string,attachmentFile:GoogleAppsScript.Base.Blob}} formData
- * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean}}}
+ * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean},yandexBackupOk:boolean,yandexBackupError?:string}}
  */
 function uploadDocumentAttachment(formData) {
   const payload = formData || {};
@@ -1999,28 +2255,58 @@ function uploadDocumentAttachment(formData) {
     const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
     if (rowSnils && rowSnils !== normalizedSnils) continue;
 
-    const row = sheet.getRange(i + 2, 1, 1, lastCol).getValues()[0];
+    const rowIndex = i + 2;
+    const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
     const folderName = renderAttachmentTemplate_(DOCUMENTS_CONFIG.userFolder, header, row);
     const fileTemplate = fieldConfig.file;
     if (!fileTemplate || typeof fileTemplate.template !== 'string' || !fileTemplate.template) {
-      throw new Error(`Для FILE-поля «${columnName}» не настроен шаблон имени.`);
+      throw new Error('Для FILE-поля «' + columnName + '» не настроен шаблон имени.');
     }
 
     const fileBaseName = renderAttachmentTemplate_(fileTemplate, header, row);
     const extension = getFileExtension_(file.getName());
+    const finalFileName = fileBaseName + extension;
     const destinationFolder = getOrCreateUserAttachmentsFolder_(
       DriveApp.getFolderById(extractGoogleResourceId_(DOCUMENTS_CONFIG.attachmentsFolderUrl)),
       folderName
     );
-    const uploadedFile = destinationFolder.createFile(file).setName(`${fileBaseName}${extension}`);
-    movePreviousAttachmentToTrash_(row[targetCol]);
-    const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, `${CONFIG.DATE_FORMAT} HH:mm:ss`);
-    setValueWithSiteEditNote_(sheet.getRange(i + 2, targetCol + 1), uploadedFile.getUrl(), historyTimestamp);
-    return { ok: true, fileName: uploadedFile.getName(), fileState: { hasFile: true } };
+
+    // Google остаётся основной копией: пока она не создана, ячейка и старая копия не меняются.
+    const uploadedGoogleFile = destinationFolder.createFile(file).setName(finalFileName);
+    const googleUrl = uploadedGoogleFile.getUrl();
+
+    let yandexPath = '';
+    let yandexBackupError = '';
+    try {
+      yandexPath = uploadAttachmentToYandexDisk_(file, folderName, finalFileName);
+    } catch (error) {
+      yandexBackupError = String(error && error.message || error || 'Неизвестная ошибка Яндекс Диска');
+      Logger.log('Резервная копия вложения на Яндекс Диске не создана: ' + yandexBackupError);
+    }
+
+    const newStorageValue = buildAttachmentStorageValue_(yandexPath, googleUrl);
+    const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, CONFIG.DATE_FORMAT + ' HH:mm:ss');
+    setValueWithSiteEditNote_(sheet.getRange(rowIndex, targetCol + 1), newStorageValue, historyTimestamp);
+
+    // Удаляем предыдущие копии только после того, как новая запись сохранена.
+    // Если Яндекс не создал новую копию, старую резервную копию не трогаем.
+    movePreviousAttachmentToTrash_(row[targetCol], {
+      deleteYandex: Boolean(yandexPath),
+      keepYandexPath: yandexPath
+    });
+
+    return {
+      ok: true,
+      fileName: uploadedGoogleFile.getName(),
+      fileState: { hasFile: true },
+      yandexBackupOk: Boolean(yandexPath),
+      yandexBackupError: yandexBackupError
+    };
   }
 
   throw new Error('Не удалось подтвердить пользователя для загрузки файла.');
 }
+
 
 /**
  * Однократно отзывает общий доступ по ссылке у уже загруженных FILE-вложений.
@@ -2052,7 +2338,7 @@ function revokeExistingAttachmentLinkSharing() {
 
 /**
  * Возвращает содержимое прикреплённого файла только после проверки пользователя.
- * URL Drive не передаётся браузеру, поэтому доступ по ссылке не требуется.
+ * Сначала пробует Яндекс Диск; при ошибке автоматически использует Google Drive.
  * @param {string} login
  * @param {string} password
  * @param {string} snils
@@ -2079,15 +2365,52 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
     if (normalizeLogin(logins[i][0]) !== normalizedLogin || formatAuthPasswordValue_(passwords[i][0]).trim() !== String(password || '').trim()) continue;
     const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
     if (rowSnils && rowSnils !== normalizedSnils) continue;
-    const fileUrl = formatCellValue(sheet.getRange(i + 2, targetCol + 1).getValue()).trim();
-    const match = fileUrl.match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
-    if (!match) throw new Error('Прикреплённый файл не найден.');
-    const file = DriveApp.getFileById(match[1]);
-    const blob = file.getBlob();
-    return { fileName: file.getName(), mimeType: blob.getContentType(), base64: Utilities.base64Encode(blob.getBytes()) };
+
+    const storageValue = formatCellValue(sheet.getRange(i + 2, targetCol + 1).getValue()).trim();
+    const storage = parseAttachmentStorageValue_(storageValue);
+    let yandexError = null;
+    if (storage.yandexPath) {
+      try {
+        return getAttachmentFromYandexDisk_(storage.yandexPath);
+      } catch (error) {
+        yandexError = error;
+        Logger.log('Не удалось открыть вложение с Яндекс Диска; выполняется переход к Google Drive: ' + error.message);
+      }
+    }
+
+    let googleError = null;
+    if (storage.googleUrl) {
+      const match = storage.googleUrl.match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
+      if (match) {
+        try {
+          const file = DriveApp.getFileById(match[1]);
+          const blob = file.getBlob();
+          return {
+            fileName: file.getName(),
+            mimeType: blob.getContentType() || 'application/octet-stream',
+            base64: Utilities.base64Encode(blob.getBytes())
+          };
+        } catch (error) {
+          googleError = error;
+          Logger.log('Не удалось открыть резервную копию Google Drive: ' + error.message);
+        }
+      } else {
+        googleError = new Error('Ссылка Google Drive в ячейке имеет неверный формат.');
+      }
+    }
+
+    if (yandexError || googleError) {
+      throw new Error(
+        'Не удалось открыть файл ни с Яндекс Диска, ни с Google Диска. ' +
+        'Яндекс: ' + (yandexError ? yandexError.message : 'ссылка отсутствует') +
+        '; Google: ' + (googleError ? googleError.message : 'ссылка отсутствует')
+      );
+    }
+    throw new Error('Прикреплённый файл не найден.');
   }
   throw new Error('Не удалось подтвердить пользователя для открытия файла.');
 }
+
 
 /**
  * Возвращает уникальные варианты подсказок для настроенного поля.
