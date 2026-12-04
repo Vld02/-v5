@@ -3563,12 +3563,17 @@
                 return;
               }
 
-              // Сервер не получил предыдущий запрос. Повторяем передачу того же выбранного файла.
-              if (uploadCallCount < 3) {
-                setTimeout(startUpload, 500);
-              } else {
-                finishFailure(new Error('Не удалось подтвердить результат загрузки. Проверьте документ после обновления страницы.'));
+              if (status && status.status === 'missing') {
+                // Сервер не получил предыдущий запрос. Повторяем передачу того же выбранного файла.
+                if (uploadCallCount < 3) {
+                  setTimeout(startUpload, 500);
+                } else {
+                  finishFailure(new Error('Не удалось подтвердить результат загрузки. Проверьте документ после обновления страницы.'));
+                }
+                return;
               }
+
+              finishFailure(new Error('Не удалось определить состояние загрузки файла.'));
             })
             .withFailureHandler(error => {
               if (isTransportFailure(error) && statusFailureCount < 5) {
