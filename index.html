@@ -1759,9 +1759,33 @@
         updateTrainingFillAccessFromAuth({
           canFillTraining: currentAuthSession.serverCanFillTraining === true
         });
+        refreshAdminEditableDocumentCells(sessionToken, sessionGeneration);
       })
       .withFailureHandler(fail)
       .loadAthleteDirectoryForClient(token);
+  }
+
+  // Обновляет только административные ячейки уже показанной карточки.
+  // Активные поля редактирования не трогаем, чтобы не потерять ввод пользователя.
+  function refreshAdminEditableDocumentCells(sessionToken, sessionGeneration) {
+    if (!currentAuthSession ||
+        currentAuthSession.sessionToken !== sessionToken ||
+        currentAuthSession.generation !== sessionGeneration) return;
+
+    const resultContainer = document.getElementById('result');
+    if (!resultContainer || currentDocsRow.draftKey !== getDocumentDraftKey()) return;
+
+    resultContainer.querySelectorAll('.item-value[data-col-index]').forEach(cell => {
+      if (cell.querySelector('.cell-value-input')) return;
+
+      const colIndex = Number(cell.dataset.colIndex);
+      if (!Number.isInteger(colIndex) || colIndex < 0 || !currentDocsRow.header[colIndex]) return;
+
+      const rule = getFieldEditRule(currentDocsRow.header[colIndex]);
+      if (rule.editable !== 'admin') return;
+
+      renderCellDisplay(cell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+    });
   }
 
   // Проверка выполняется и при загрузке страницы: старый справочник без срока
