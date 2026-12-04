@@ -810,6 +810,7 @@
     box-shadow: 0 0.35rem 1rem rgba(0,0,0,.25);
   }
   .toast.error { background: rgba(176, 0, 32, 0.95); }
+  .toast.success { background: rgba(24, 122, 66, 0.96); }
   .toast.warning { background: rgba(145, 90, 0, 0.96); }
   .toast.loading { display:flex; align-items:center; gap:0.55rem; background:rgba(32, 33, 36, 0.95); }
   .toast.loading::before { content:''; width:0.9rem; height:0.9rem; flex:0 0 auto; border:0.14rem solid rgba(255,255,255,0.45); border-top-color:#fff; border-radius:50%; animation:toast-spin 0.8s linear infinite; }
@@ -3502,22 +3503,49 @@
           return /failed to fetch|networkerror|network request failed|connection.*lost/i.test(message);
         };
 
+        let networkToast = null;
+        let latestConfirmedCopies = 0;
+        const selectedFileName = String(fileInput.files[0] && fileInput.files[0].name || 'документ');
+        const getUploadFileName = response => String((response && response.fileName) || selectedFileName || 'документ');
+
+        const closeNetworkToast = () => {
+          if (networkToast) closeToast(networkToast);
+          networkToast = null;
+        };
+
         const finishFailure = error => {
           if (finished) return;
           finished = true;
+          closeNetworkToast();
           form.remove();
           delete docsRowSnapshot.attachmentUploads[colIndex];
           if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
           const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
           if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-          const message = error && error.message ? error.message : 'Не удалось загрузить файл.';
-          logUserResultClient('Ошибка загрузки файла: ' + getLogFieldName(columnName), authSnapshot.logSessionId);
-          showToast('Ошибка: ' + message, 'error');
+          const copies = Math.max(0, Math.min(2, Number(error && error.attachmentCopies) || 0));
+          const message = 'Не удалось прикрепить файл «' + getUploadFileName() + '». (' + copies + '/2)';
+          logUserResultClient(message, authSnapshot.logSessionId);
+          showToast(message, 'error');
+        };
+
+        const finishStillProcessing = () => {
+          if (finished) return;
+          finished = true;
+          closeNetworkToast();
+          form.remove();
+          delete docsRowSnapshot.attachmentUploads[colIndex];
+          if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
+          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
+          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+          const message = 'Файл «' + getUploadFileName() + '» ещё обрабатывается (' + latestConfirmedCopies + '/2).';
+          logUserResultClient(message, authSnapshot.logSessionId);
+          showToast(message, 'warning');
         };
 
         const finishSuccess = response => {
           if (finished) return;
           finished = true;
+          closeNetworkToast();
           form.remove();
           delete docsRowSnapshot.attachmentUploads[colIndex];
           if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
@@ -3528,13 +3556,12 @@
           const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
           if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
 
-          if (response && response.yandexBackupOk === false) {
-            logUserResultClient('Файл загружен в Google Drive, резервная копия Яндекс Диска не создана: ' + getLogFieldName(columnName), authSnapshot.logSessionId);
-            showToast('Файл «' + ((response && response.fileName) || 'документ') + '» сохранён в Google Drive, но резервная копия на Яндекс Диске не создана.', 'warning');
-          } else {
-            logUserResultClient('Файл загружен в Google Drive и Яндекс Диск: ' + getLogFieldName(columnName), authSnapshot.logSessionId);
-            showToast('Файл «' + ((response && response.fileName) || 'документ') + '» сохранён на Google Диск и Яндекс Диск.');
-          }
+          const copies = response && response.yandexBackupOk === false ? 1 : 2;
+          const message = 'Файл «' + getUploadFileName(response) + '»' +
+            (copies === 2 ? ' успешно прикреплён. ' : ' прикреплён. ') +
+            '(' + copies + '/2)';
+          logUserResultClient(message, authSnapshot.logSessionId);
+          showToast(message, copies === 2 ? 'success' : 'warning');
         };
 
         const checkUploadStatus = () => {
@@ -3547,15 +3574,19 @@
                 return;
               }
               if (status && status.status === 'failed') {
-                finishFailure(new Error(status.message || 'Не удалось сохранить файл.'));
+                finishFailure({
+                  message: status.message || 'Не удалось сохранить файл.',
+                  attachmentCopies: status.copies
+                });
                 return;
               }
               if (status && status.status === 'pending') {
+                latestConfirmedCopies = Math.max(latestConfirmedCopies, Number(status.copies) || 0);
                 pendingCheckCount++;
                 if (pendingCheckCount <= 30) {
                   setTimeout(checkUploadStatus, 2000);
                 } else {
-                  finishFailure(new Error('Сервер всё ещё обрабатывает загрузку. Повторно файл не отправлялся, чтобы не создать дубликат. Проверьте документ после обновления страницы.'));
+                  finishStillProcessing();
                 }
                 return;
               }
@@ -3565,12 +3596,12 @@
                 if (uploadCallCount < 3) {
                   setTimeout(startUpload, 500);
                 } else {
-                  finishFailure(new Error('Не удалось подтвердить результат загрузки. Проверьте документ после обновления страницы.'));
+                  finishFailure({ message: 'Запрос не дошёл до сервера.', attachmentCopies: 0 });
                 }
                 return;
               }
 
-              finishFailure(new Error('Не удалось определить состояние загрузки файла.'));
+              finishStillProcessing();
             })
             .withFailureHandler(error => {
               if (isTransportFailure(error) && statusFailureCount < 5) {
@@ -3578,7 +3609,7 @@
                 setTimeout(checkUploadStatus, 1200);
                 return;
               }
-              finishFailure(error);
+              finishStillProcessing();
             })
             .getAttachmentUploadRequestStatus(uploadRequestId);
         };
@@ -3598,14 +3629,16 @@
               if (isTransportFailure(error)) {
                 networkFailureCount++;
                 if (networkFailureCount === 1) {
-                  showToast('Связь прервалась. Проверяю результат и при необходимости повторю отправку файла.', 'warning');
+                  networkToast = showToast('Проверяю результат прикрепления файла…', 'loading', false);
                 }
                 // Даже после последней повторной отправки сначала проверяем,
                 // не успел ли сервер сохранить файл без возврата ответа.
                 setTimeout(checkUploadStatus, Math.min(1000 * networkFailureCount, 3000));
                 return;
               }
-              finishFailure(error);
+              // Сервер мог сохранить одну или обе копии до возникновения ошибки.
+              // Получаем подтверждённый счётчик из записи операции.
+              setTimeout(checkUploadStatus, 0);
             })
             .uploadDocumentAttachment(form);
         };
