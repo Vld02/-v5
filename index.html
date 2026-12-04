@@ -2045,6 +2045,33 @@
       : createLogSessionId();
     registerLogSessionIpTracking(attemptSessionId, clientInfo.ip);
 
+    // Запись открытия запускается отдельно от проверки авторизации.
+    // Оба вызова могут завершиться в любом порядке: logAuthAttempt при необходимости
+    // сам создаст строку с отметкой открытия, поэтому событие не потеряется.
+    if (automatic) {
+      const openingPayload = {
+        login: loginVal,
+        password: passwordForServer,
+        snils: snilsFormatted,
+        adminFio,
+        clientInfo,
+        initialResult: hasAuthCredentials
+          ? 'Автоматический вход запущен'
+          : 'Автоматический вход пропущен: не заполнены ФИО или дата рождения'
+      };
+      const openingRunner = google.script.run
+        .withSuccessHandler(() => {
+          if (!hasAuthCredentials) finishLogSessionIpTracking(attemptSessionId);
+        })
+        .withFailureHandler(() => {
+          if (!hasAuthCredentials) finishLogSessionIpTracking(attemptSessionId);
+        });
+      openingRunner.logPageOpen(openingPayload, attemptSessionId, true);
+
+      // При пустых полях нет запроса авторизации. Открытие уже отправлено в журнал.
+      if (!hasAuthCredentials) return;
+    }
+
     if (!automatic) startAuthLoading('Аутентификация');
 
     let authRequestStartedAt = 0;
@@ -2052,7 +2079,20 @@
       .withSuccessHandler(response => {
         const responseReceivedAt = performance.now();
         console.info(`[AUTH_CLIENT][${Math.round(responseReceivedAt - authRequestStartedAt)}ms] Получен ответ основного запроса Apps Script`);
-        finishLogSessionIpTracking(attemptSessionId);
+        const authLogEvent = response && response.logEvent
+          ? response.logEvent
+          : { status: response && response.error ? String(response.error) : 'Ответ авторизации без результата', adminFio };
+        sendAuthAttemptLogInBackground({
+          login: loginVal,
+          password: passwordForServer,
+          snils: snilsFormatted,
+          clientInfo,
+          sessionId: attemptSessionId,
+          adminFio: authLogEvent.adminFio || adminFio,
+          status: authLogEvent.status,
+          createOpening: automatic,
+          initialResult: 'Автоматический вход запущен'
+        });
         if (requestId !== authRequestSequence) return;
 
         if (response && response.skipped === true) {
@@ -2167,7 +2207,17 @@
       })
       .withFailureHandler(error => {
         console.info(`[AUTH_CLIENT][${Math.round(performance.now() - authRequestStartedAt)}ms] Основной запрос Apps Script завершился ошибкой`);
-        finishLogSessionIpTracking(attemptSessionId);
+        sendAuthAttemptLogInBackground({
+          login: loginVal,
+          password: passwordForServer,
+          snils: snilsFormatted,
+          clientInfo,
+          sessionId: attemptSessionId,
+          adminFio,
+          status: 'Ошибка выполнения проверки авторизации',
+          createOpening: automatic,
+          initialResult: 'Автоматический вход запущен'
+        });
         if (requestId !== authRequestSequence) return;
         if (automatic && !currentAuthSession) {
           clearTrainingFillAccessCache();
@@ -2180,17 +2230,12 @@
         }
       });
 
-    // Автоматический вход фиксирует открытие и проверяет реквизиты одним
-    // серверным вызовом. При пустых полях сервер только создаёт строку журнала.
+    // Проверка авторизации не выполняет запись в журнал и не ждёт её завершения.
     const authArgs = [
       loginVal, passwordForServer, clientInfo, snilsFormatted, attemptSessionId, adminFio
     ];
     authRequestStartedAt = performance.now();
-    if (automatic) {
-      loginRunner.openSiteAndCheckLogin(...authArgs);
-    } else {
-      loginRunner.checkLogin(...authArgs);
-    }
+    loginRunner.checkLogin(...authArgs);
   }
 
   let clientIpLookupStarted = false;
@@ -2229,6 +2274,30 @@
     if (!state) return;
     state.requestFinished = true;
     sendResolvedIpToLog(id, state);
+  }
+
+  // Записывает результат авторизации отдельным запросом. Интерфейс не ждёт
+  // ответа и не меняет поведение, если журнал временно недоступен.
+  function sendAuthAttemptLogInBackground(data) {
+    const sessionId = String(data && data.sessionId || '').trim();
+    if (!sessionId) return;
+
+    const payload = {
+      login: data.login || '',
+      password: data.password || '',
+      snils: data.snils || '',
+      clientInfo: data.clientInfo || {},
+      sessionId,
+      adminFio: data.adminFio || '',
+      status: data.status || '',
+      createOpening: data.createOpening === true,
+      initialResult: data.initialResult || 'Автоматический вход запущен'
+    };
+
+    const logRunner = google.script.run
+      .withSuccessHandler(() => finishLogSessionIpTracking(sessionId))
+      .withFailureHandler(() => finishLogSessionIpTracking(sessionId));
+    logRunner.logAuthAttempt(payload);
   }
 
   function flushReadyLogSessionIpUpdates() {
