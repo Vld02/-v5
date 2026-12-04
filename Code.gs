@@ -2107,6 +2107,43 @@ function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName, fileBytes
 }
 
 /**
+ * Получает временную ссылку Яндекс Диска для прямого скачивания в браузере.
+ * Ссылка выдаётся API заново для каждого запроса, не сохраняется и не журналируется.
+ * @param {string} filePath
+ * @returns {{downloadUrl:string,fileName:string}}
+ */
+function getAttachmentDownloadLinkFromYandexDisk_(filePath) {
+  const token = getYandexDiskOAuthToken_();
+  const url = 'https://cloud-api.yandex.net/v1/disk/resources/download?path=' + encodeURIComponent(filePath);
+  const startedAt = Date.now();
+  const response = UrlFetchApp.fetch(url, {
+    method: 'get',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  logAttachmentStage_('DOWNLOAD', 'Получение временной ссылки Яндекс Диска', startedAt);
+  if (response.getResponseCode() !== 200) {
+    throw yandexDiskResponseError_(response, 'получение временной ссылки скачивания');
+  }
+
+  let linkInfo;
+  try {
+    linkInfo = JSON.parse(response.getContentText());
+  } catch (_error) {
+    throw new Error('Яндекс Диск вернул некорректную временную ссылку.');
+  }
+
+  const downloadUrl = String(linkInfo && linkInfo.href || '').trim();
+  if (!/^https:\/\//i.test(downloadUrl) || linkInfo.templated === true) {
+    throw new Error('Яндекс Диск не вернул готовую HTTPS-ссылку на скачивание.');
+  }
+
+  let fileName = String(filePath).split('/').pop() || 'document';
+  try { fileName = decodeURIComponent(fileName); } catch (_error) {}
+  return { downloadUrl, fileName };
+}
+
+/**
  * Получает содержимое файла с Яндекс Диска по постоянному app:-пути.
  * @param {string} filePath
  * @returns {{fileName:string,mimeType:string,base64:string}}
@@ -2671,6 +2708,91 @@ function getDocumentAttachmentContent(login, password, snils, columnName, source
     throw new Error('Прикреплённый файл не найден.');
 }
 
+
+/**
+ * Возвращает браузеру временную ссылку Яндекс Диска для прямого скачивания.
+ * Если Яндекс не смог выдать ссылку, сохраняется резервный путь через Google Drive.
+ * @returns {{downloadUrl?:string,fileName:string,storageSource:'yandex'|'google',base64?:string,mimeType?:string}}
+ */
+function getDocumentAttachmentDownload(login, password, snils, columnName, sourceRowIndex) {
+  const totalStartedAt = Date.now();
+  const fieldConfig = getDocumentFieldConfig_(columnName);
+  if (!fieldConfig || fieldConfig.rule !== 'FILE') {
+    throw new Error('Для этого поля нет прикреплённого файла.');
+  }
+
+  const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
+  if (!sheet) throw new Error('Лист с результатами не найден.');
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) throw new Error('Таблица пуста.');
+
+  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const targetCol = header.indexOf(String(columnName));
+  if (targetCol === -1) throw new Error('Колонка не найдена.');
+
+  const rowSearchStartedAt = Date.now();
+  const authenticatedRow = findAuthenticatedAttachmentRow_(
+    sheet, header, lastRow, lastCol, login, password, snils, sourceRowIndex
+  );
+  logAttachmentStage_('DOWNLOAD', 'Проверка пользователя для прямого скачивания', rowSearchStartedAt);
+  if (!authenticatedRow) throw new Error('Не удалось подтвердить пользователя для скачивания файла.');
+
+  const cell = sheet.getRange(authenticatedRow.rowIndex, targetCol + 1);
+  const storageValue = getAttachmentStorageValueFromParts_(
+    authenticatedRow.row[targetCol], cell.getNote()
+  );
+  const storage = parseAttachmentStorageValue_(storageValue);
+  let yandexError = null;
+
+  if (storage.yandexPath) {
+    try {
+      const result = getAttachmentDownloadLinkFromYandexDisk_(storage.yandexPath);
+      logAttachmentStage_('DOWNLOAD', 'Общая длительность подготовки прямого скачивания', totalStartedAt);
+      return {
+        downloadUrl: result.downloadUrl,
+        fileName: result.fileName,
+        storageSource: 'yandex'
+      };
+    } catch (error) {
+      yandexError = error;
+      Logger.log('Не удалось получить прямую ссылку Яндекс Диска; используется Google Drive: ' + error.message);
+    }
+  }
+
+  let googleError = null;
+  if (storage.googleUrl) {
+    const match = storage.googleUrl.match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
+    if (match) {
+      try {
+        const googleStartedAt = Date.now();
+        const file = DriveApp.getFileById(match[1]);
+        const blob = file.getBlob();
+        const bytes = blob.getBytes();
+        const result = {
+          fileName: file.getName(),
+          mimeType: blob.getContentType() || 'application/octet-stream',
+          base64: Utilities.base64Encode(bytes),
+          storageSource: 'google'
+        };
+        logAttachmentStage_('DOWNLOAD', 'Резервная загрузка через Google Drive и Base64', googleStartedAt);
+        logAttachmentStage_('DOWNLOAD', 'Общая длительность подготовки скачивания', totalStartedAt);
+        return result;
+      } catch (error) {
+        googleError = error;
+        Logger.log('Не удалось получить резервную копию Google Drive: ' + error.message);
+      }
+    } else {
+      googleError = new Error('Ссылка Google Drive в ячейке имеет неверный формат.');
+    }
+  }
+
+  throw new Error(
+    'Не удалось подготовить скачивание файла. ' +
+    'Яндекс: ' + (yandexError ? yandexError.message : 'ссылка отсутствует') +
+    '; Google: ' + (googleError ? googleError.message : 'ссылка отсутствует')
+  );
+}
 
 /**
  * Возвращает уникальные варианты подсказок для настроенного поля.
