@@ -3288,12 +3288,6 @@
           return;
         }
         try {
-          console.info(
-            '[ATTACHMENT] Источник файла:',
-            file.storageSource === 'yandex' ? 'Яндекс Диск' :
-              file.storageSource === 'google' ? 'Google Диск' : 'не определён',
-            getLogFieldName(columnName)
-          );
           const binary = atob(file.base64);
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -3311,7 +3305,7 @@
         if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         showToast(`Ошибка: ${(error && error.message) || 'Не удалось открыть файл.'}`, 'error');
       })
-      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName, docsRowSnapshot.sourceRowIndex);
+      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
   }
 
   async function copyDocumentCellValue(colIndex, button) {
@@ -3380,41 +3374,20 @@
           return;
         }
         try {
-          if (!file) throw new Error('Ссылка или содержимое файла не получены.');
-          console.info(
-            '[ATTACHMENT] Источник файла:',
-            file.storageSource === 'yandex' ? 'Яндекс Диск' :
-              file.storageSource === 'google' ? 'Google Диск' : 'не определён',
-            getLogFieldName(columnName)
-          );
-
-          if (file.downloadUrl) {
-            // Временная ссылка уже авторизована сервером; браузер скачивает файл напрямую с Яндекса.
-            // Ссылка не сохраняется и не выводится в консоль.
-            const link = document.createElement('a');
-            link.href = file.downloadUrl;
-            link.rel = 'noopener';
-            link.style.display = 'none';
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-          } else {
-            // Резервный вариант для Google Drive остаётся прежним.
-            if (!file.base64) throw new Error('Содержимое файла не получено.');
-            const binary = atob(file.base64);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-            const blob = new Blob([bytes], { type: file.mimeType || 'application/octet-stream' });
-            const objectUrl = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = objectUrl;
-            link.download = String(file.fileName || 'document');
-            link.style.display = 'none';
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
-          }
+          if (!file || !file.base64) throw new Error('Содержимое файла не получено.');
+          const binary = atob(file.base64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          const blob = new Blob([bytes], { type: file.mimeType || 'application/octet-stream' });
+          const objectUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = objectUrl;
+          link.download = String(file.fileName || 'document');
+          link.style.display = 'none';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
           logUserResultClient(`Скачивание начато: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
           showToast(`Скачивание файла «${file.fileName || 'документ'}» начато.`);
         } catch (error) {
@@ -3431,7 +3404,7 @@
         logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
         showToast(`Ошибка: ${message}`, 'error');
       })
-      .getDocumentAttachmentDownload(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName, docsRowSnapshot.sourceRowIndex);
+      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
   }
 
   function showAttachmentReplacementDialog(onConfirm) {
@@ -3482,6 +3455,10 @@
       addHiddenField('columnName', columnName);
       addHiddenField('sourceRowIndex', docsRowSnapshot.sourceRowIndex || '');
 
+      // Один ID связывает исходную отправку и все её сетевые повторы.
+      const uploadRequestId = 'att_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
+      addHiddenField('uploadRequestId', uploadRequestId);
+
       const fileInput = document.createElement('input');
       fileInput.type = 'file';
       fileInput.name = 'attachmentFile';
@@ -3502,7 +3479,7 @@
         const activeAdminFio = getActiveDocumentAthleteAdminFio(authSnapshot.adminFio);
         if (fieldRule.editable === 'admin' && !activeAdminFio) {
           form.remove();
-          const resultCell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
+          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
           if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
           showToast('Срок административного доступа истёк. Войдите через администратора заново.', 'error');
           return;
@@ -3511,38 +3488,125 @@
         if (adminFioInput) adminFioInput.value = activeAdminFio;
         if (!docsRowSnapshot.attachmentUploads) docsRowSnapshot.attachmentUploads = {};
         docsRowSnapshot.attachmentUploads[colIndex] = true;
-        const cell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
+        const cell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
         if (cell) renderCellDisplay(cell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-        google.script.run
-          .withSuccessHandler(response => {
-            form.remove();
-            delete docsRowSnapshot.attachmentUploads[colIndex];
-            if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
-            if (currentDocsRow.fileStates) currentDocsRow.fileStates[colIndex] = (response && response.fileState) || { hasFile: true };
-            const resultCell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
-            if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-            if (response && response.yandexBackupOk === false) {
-              logUserResultClient(`Файл загружен в Google Drive, резервная копия Яндекс Диска не создана: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
-              showToast(`Файл «${(response && response.fileName) || 'документ'}» сохранён в Google Drive, но резервная копия на Яндекс Диске не создана.`, 'warning');
-            } else if (response && response.googleChipOk === false) {
-              logUserResultClient(`Файл загружен в оба хранилища, но чип предпросмотра не создан: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
-              showToast(`Файл «${(response && response.fileName) || 'документ'}» сохранён в обоих хранилищах. Ссылка в таблице кликабельна, но чип предпросмотра не удалось создать автоматически.`, 'warning');
-            } else {
-              logUserResultClient(`Файл загружен в Google Drive и Яндекс Диск: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
-              showToast(`Файл «${(response && response.fileName) || 'документ'}» сохранён на Google Диск и Яндекс Диск.`);
-            }
-          })
-          .withFailureHandler(error => {
-            form.remove();
-            delete docsRowSnapshot.attachmentUploads[colIndex];
-            if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
-            const resultCell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
-            if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-            const message = error && error.message ? error.message : 'Не удалось загрузить файл.';
-            logUserResultClient(`Ошибка загрузки файла: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
-            showToast(`Ошибка: ${message}`, 'error');
-          })
-          .uploadDocumentAttachment(form);
+
+        let finished = false;
+        let uploadCallCount = 0;
+        let networkFailureCount = 0;
+        let statusFailureCount = 0;
+        let pendingCheckCount = 0;
+
+        const isTransportFailure = error => {
+          const message = String(error && error.message || error || '');
+          return /failed to fetch|networkerror|network request failed|connection.*lost/i.test(message);
+        };
+
+        const finishFailure = error => {
+          if (finished) return;
+          finished = true;
+          form.remove();
+          delete docsRowSnapshot.attachmentUploads[colIndex];
+          if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
+          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
+          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+          const message = error && error.message ? error.message : 'Не удалось загрузить файл.';
+          logUserResultClient('Ошибка загрузки файла: ' + getLogFieldName(columnName), authSnapshot.logSessionId);
+          showToast('Ошибка: ' + message, 'error');
+        };
+
+        const finishSuccess = response => {
+          if (finished) return;
+          finished = true;
+          form.remove();
+          delete docsRowSnapshot.attachmentUploads[colIndex];
+          if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
+
+          if (currentDocsRow.fileStates) {
+            currentDocsRow.fileStates[colIndex] = (response && response.fileState) || { hasFile: true };
+          }
+          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
+          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+
+          if (response && response.yandexBackupOk === false) {
+            logUserResultClient('Файл загружен в Google Drive, резервная копия Яндекс Диска не создана: ' + getLogFieldName(columnName), authSnapshot.logSessionId);
+            showToast('Файл «' + ((response && response.fileName) || 'документ') + '» сохранён в Google Drive, но резервная копия на Яндекс Диске не создана.', 'warning');
+          } else if (response && response.googleChipOk === false) {
+            logUserResultClient('Файл загружен в оба хранилища, но чип предпросмотра не создан: ' + getLogFieldName(columnName), authSnapshot.logSessionId);
+            showToast('Файл «' + ((response && response.fileName) || 'документ') + '» сохранён в обоих хранилищах. Ссылка в таблице кликабельна, но чип предпросмотра не удалось создать автоматически.', 'warning');
+          } else {
+            logUserResultClient('Файл загружен в Google Drive и Яндекс Диск: ' + getLogFieldName(columnName), authSnapshot.logSessionId);
+            showToast('Файл «' + ((response && response.fileName) || 'документ') + '» сохранён на Google Диск и Яндекс Диск.');
+          }
+        };
+
+        const checkUploadStatus = () => {
+          if (finished) return;
+          google.script.run
+            .withSuccessHandler(status => {
+              statusFailureCount = 0;
+              if (status && status.status === 'complete') {
+                finishSuccess(status.result);
+                return;
+              }
+              if (status && status.status === 'failed') {
+                finishFailure(new Error(status.message || 'Не удалось сохранить файл.'));
+                return;
+              }
+              if (status && status.status === 'pending') {
+                pendingCheckCount++;
+                if (pendingCheckCount <= 30) {
+                  setTimeout(checkUploadStatus, 2000);
+                } else {
+                  finishFailure(new Error('Сервер всё ещё обрабатывает загрузку. Повторно файл не отправлялся, чтобы не создать дубликат. Проверьте документ после обновления страницы.'));
+                }
+                return;
+              }
+
+              // Сервер не получил предыдущий запрос. Повторяем передачу того же выбранного файла.
+              if (uploadCallCount < 3) {
+                setTimeout(startUpload, 500);
+              } else {
+                finishFailure(new Error('Не удалось подтвердить результат загрузки. Проверьте документ после обновления страницы.'));
+              }
+            })
+            .withFailureHandler(error => {
+              if (isTransportFailure(error) && statusFailureCount < 5) {
+                statusFailureCount++;
+                setTimeout(checkUploadStatus, 1200);
+                return;
+              }
+              finishFailure(error);
+            })
+            .getAttachmentUploadRequestStatus(uploadRequestId);
+        };
+
+        const startUpload = () => {
+          if (finished) return;
+          uploadCallCount++;
+          google.script.run
+            .withSuccessHandler(response => {
+              if (response && response.pending) {
+                setTimeout(checkUploadStatus, 900);
+                return;
+              }
+              finishSuccess(response);
+            })
+            .withFailureHandler(error => {
+              if (isTransportFailure(error)) {
+                networkFailureCount++;
+                if (networkFailureCount <= 2) {
+                  showToast('Связь прервалась. Проверяю результат и при необходимости повторю отправку файла.', 'warning');
+                  setTimeout(checkUploadStatus, 1000 * networkFailureCount);
+                  return;
+                }
+              }
+              finishFailure(error);
+            })
+            .uploadDocumentAttachment(form);
+        };
+
+        startUpload();
       }, { once: true });
       fileInput.click();
     };
