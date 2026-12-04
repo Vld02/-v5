@@ -2292,7 +2292,7 @@ function saveAttachmentStorageCell_(sheet, rowIndex, columnIndex, storageValue, 
 
 /**
  * Разбирает поле FILE, поддерживая прежние ячейки с одной ссылкой Google.
- * Формат старых новых записей: YANDEX:<app-путь>||GOOGLE:<ссылка>.
+ * Формат прежних составных записей: YANDEX:<app-путь>||GOOGLE:<ссылка>.
  * @param {*} value
  * @returns {{yandexPath:string,googleUrl:string}}
  */
