@@ -1975,7 +1975,7 @@ function yandexDiskResponseError_(response, action) {
  */
 function sanitizeYandexDiskPathPart_(value) {
   const part = String(value || '')
-    .replace(/[\/\\\u0000-\u001f]/g, '-')
+    .replace(/[\/\\|\u0000-\u001f]/g, '-')
     .replace(/\s+/g, ' ')
     .replace(/[. ]+$/g, '')
     .trim()
@@ -2052,11 +2052,29 @@ function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName) {
     timeoutSeconds: 300
   });
   const uploadStatus = uploadResponse.getResponseCode();
-  // 202 означает, что файл принят сервисом и будет сохранён асинхронно.
-  if (uploadStatus !== 201 && uploadStatus !== 202) {
+  if (uploadStatus === 201) return filePath;
+  if (uploadStatus !== 202) {
     throw yandexDiskResponseError_(uploadResponse, 'загрузка резервной копии');
   }
-  return filePath;
+
+  // При 202 Яндекс принял файл, но ещё не обязательно поместил его в папку.
+  // Проверяем появление файла, чтобы не записать неподтверждённую резервную копию.
+  const metadataUrl = 'https://cloud-api.yandex.net/v1/disk/resources?path=' + encodeURIComponent(filePath);
+  let lastMetadataStatus = 404;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    Utilities.sleep(400);
+    const metadataResponse = UrlFetchApp.fetch(metadataUrl, {
+      method: 'get',
+      headers: { Authorization: 'OAuth ' + token },
+      muteHttpExceptions: true
+    });
+    lastMetadataStatus = metadataResponse.getResponseCode();
+    if (lastMetadataStatus === 200) return filePath;
+    if (lastMetadataStatus !== 404 && lastMetadataStatus !== 429 && lastMetadataStatus !== 503) {
+      throw yandexDiskResponseError_(metadataResponse, 'проверка сохранения резервной копии');
+    }
+  }
+  throw new Error('Яндекс Диск принял файл, но не подтвердил его появление в хранилище (HTTP ' + lastMetadataStatus + ').');
 }
 
 /**
