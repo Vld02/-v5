@@ -2211,14 +2211,20 @@ function getAttachmentStorageValueFromCell_(cell) {
  * Технический блок заменяется целиком, история под ним остаётся.
  */
 function writeAttachmentStorageNote_(cell, storageValue, historyTimestamp) {
+  // Убираем только прежний технический блок, сохраняя всю обычную историю примечания.
   const previousAuditNote = removeAttachmentStorageBlockFromNote_(cell.getNote());
-  const historyLine = 'С: ' + historyTimestamp + ', ' + storageValue;
-  const auditNote = historyLine + (previousAuditNote ? '\n' + previousAuditNote : '');
+  cell.setNote(previousAuditNote);
+
+  // Запись «С: ...» формирует общий механизм истории изменений.
+  prependSiteEditNote_(cell, historyTimestamp, storageValue);
+
+  // После этого добавляем отдельный машинный блок, не вмешиваясь в историю.
+  const auditNote = cell.getNote();
   cell.setNote(
     ATTACHMENT_STORAGE_NOTE_START + '\n' +
     storageValue + '\n' +
-    ATTACHMENT_STORAGE_NOTE_END + '\n' +
-    auditNote
+    ATTACHMENT_STORAGE_NOTE_END +
+    (auditNote ? '\n' + auditNote : '')
   );
 }
 
