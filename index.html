@@ -3380,26 +3380,41 @@
           return;
         }
         try {
-          if (!file || !file.base64) throw new Error('Содержимое файла не получено.');
+          if (!file) throw new Error('Ссылка или содержимое файла не получены.');
           console.info(
             '[ATTACHMENT] Источник файла:',
             file.storageSource === 'yandex' ? 'Яндекс Диск' :
               file.storageSource === 'google' ? 'Google Диск' : 'не определён',
             getLogFieldName(columnName)
           );
-          const binary = atob(file.base64);
-          const bytes = new Uint8Array(binary.length);
-          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-          const blob = new Blob([bytes], { type: file.mimeType || 'application/octet-stream' });
-          const objectUrl = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = objectUrl;
-          link.download = String(file.fileName || 'document');
-          link.style.display = 'none';
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
+
+          if (file.downloadUrl) {
+            // Временная ссылка уже авторизована сервером; браузер скачивает файл напрямую с Яндекса.
+            // Ссылка не сохраняется и не выводится в консоль.
+            const link = document.createElement('a');
+            link.href = file.downloadUrl;
+            link.rel = 'noopener';
+            link.style.display = 'none';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+          } else {
+            // Резервный вариант для Google Drive остаётся прежним.
+            if (!file.base64) throw new Error('Содержимое файла не получено.');
+            const binary = atob(file.base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            const blob = new Blob([bytes], { type: file.mimeType || 'application/octet-stream' });
+            const objectUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = objectUrl;
+            link.download = String(file.fileName || 'document');
+            link.style.display = 'none';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
+          }
           logUserResultClient(`Скачивание начато: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
           showToast(`Скачивание файла «${file.fileName || 'документ'}» начато.`);
         } catch (error) {
@@ -3416,7 +3431,7 @@
         logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
         showToast(`Ошибка: ${message}`, 'error');
       })
-      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName, docsRowSnapshot.sourceRowIndex);
+      .getDocumentAttachmentDownload(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName, docsRowSnapshot.sourceRowIndex);
   }
 
   function showAttachmentReplacementDialog(onConfirm) {
