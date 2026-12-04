@@ -3288,6 +3288,12 @@
           return;
         }
         try {
+          console.info(
+            '[ATTACHMENT] Источник файла:',
+            file.storageSource === 'yandex' ? 'Яндекс Диск' :
+              file.storageSource === 'google' ? 'Google Диск' : 'не определён',
+            getLogFieldName(columnName)
+          );
           const binary = atob(file.base64);
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -3375,6 +3381,12 @@
         }
         try {
           if (!file || !file.base64) throw new Error('Содержимое файла не получено.');
+          console.info(
+            '[ATTACHMENT] Источник файла:',
+            file.storageSource === 'yandex' ? 'Яндекс Диск' :
+              file.storageSource === 'google' ? 'Google Диск' : 'не определён',
+            getLogFieldName(columnName)
+          );
           const binary = atob(file.base64);
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
