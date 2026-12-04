@@ -2291,10 +2291,10 @@ function saveAttachmentStorageCell_(sheet, rowIndex, columnIndex, storageValue, 
 }
 
 /**
- * Удаляет прежние копии вложения после успешной записи новых ссылок.
- * Старую копию Яндекса сохраняем, если новая резервная копия не создана.
+ * Разбирает поле FILE, поддерживая прежние ячейки с одной ссылкой Google.
+ * Формат старых новых записей: YANDEX:<app-путь>||GOOGLE:<ссылка>.
  * @param {*} value
- * @param {{deleteYandex?:boolean,keepYandexPath?:string}} [options]
+ * @returns {{yandexPath:string,googleUrl:string}}
  */
 function parseAttachmentStorageValue_(value) {
   const raw = String(value || '').trim();
@@ -2361,7 +2361,7 @@ function movePreviousAttachmentToTrash_(value, options = {}) {
  * Загружает основной файл в Google Drive и пытается создать резервную копию на Яндекс Диске.
  * В ячейке хранится единая запись с двумя адресами; ошибка Яндекса не отменяет Google-загрузку.
  * @param {{login:string,password:string,snils:string,adminFio?:string,columnName:string,attachmentFile:GoogleAppsScript.Base.Blob}} formData
- * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean},yandexBackupOk:boolean,yandexBackupError?:string}}
+ * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean},yandexBackupOk:boolean,yandexBackupError?:string,googleChipOk:boolean}}
  */
 function uploadDocumentAttachment(formData) {
   const payload = formData || {};
