@@ -2278,7 +2278,9 @@ function uploadDocumentAttachment(formData) {
     let yandexPath = '';
     let yandexBackupError = '';
     try {
-      yandexPath = uploadAttachmentToYandexDisk_(file, folderName, finalFileName);
+      // Уникальное имя не перезаписывает прежнюю резервную копию до сохранения новой ссылки в таблице.
+      const yandexUniqueFileName = fileBaseName + '__' + uploadedGoogleFile.getId().slice(0, 8) + extension;
+      yandexPath = uploadAttachmentToYandexDisk_(file, folderName, yandexUniqueFileName);
     } catch (error) {
       yandexBackupError = String(error && error.message || error || 'Неизвестная ошибка Яндекс Диска');
       Logger.log('Резервная копия вложения на Яндекс Диске не создана: ' + yandexBackupError);
