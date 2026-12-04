@@ -2034,7 +2034,17 @@ function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName, fileBytes
     rootCache.put(rootCacheKey, '1', 21600);
   }
   const userFolderStartedAt = Date.now();
-  ensureYandexDiskFolder_(userPath, token);
+  try {
+    ensureYandexDiskFolder_(userPath, token);
+  } catch (error) {
+    // Если корневая папка была удалена при действующем cache-маркере,
+    // один раз восстанавливаем её и повторяем создание папки пользователя.
+    if (rootCache.get(rootCacheKey) !== '1') throw error;
+    rootCache.remove(rootCacheKey);
+    ensureYandexDiskFolder_(rootPath, token);
+    rootCache.put(rootCacheKey, '1', 21600);
+    ensureYandexDiskFolder_(userPath, token);
+  }
   logAttachmentStage_('UPLOAD', 'Проверка папки пользователя на Яндекс Диске', userFolderStartedAt);
 
   // Сначала API выдаёт временный адрес для PUT-загрузки.
