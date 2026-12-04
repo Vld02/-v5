@@ -1752,10 +1752,14 @@ function validateEditableFieldValue_(columnName, value, adminFio = '') {
   return { fieldConfig, rule, value: normalizedValue };
 }
 
-function prependSiteEditNote_(cell, historyTimestamp, newValue) {
-  const note = cell.getNote() || '';
+function buildSiteEditNote_(existingNote, historyTimestamp, newValue) {
+  const note = String(existingNote || '');
   const historyLine = `С: ${historyTimestamp}, ${newValue}`;
-  cell.setNote(note ? `${historyLine}\n${note}` : historyLine);
+  return note ? `${historyLine}\n${note}` : historyLine;
+}
+
+function prependSiteEditNote_(cell, historyTimestamp, newValue) {
+  cell.setNote(buildSiteEditNote_(cell.getNote(), historyTimestamp, newValue));
 }
 
 function parseRuDateToDate_(value) {
@@ -1941,6 +1945,10 @@ function getOrCreateUserAttachmentsFolder_(rootFolder, folderName) {
 }
 
 
+function logAttachmentStage_(operation, stage, startedAt) {
+  Logger.log(`[ATTACHMENT][${operation}][${Date.now() - startedAt}ms] ${stage}`);
+}
+
 /**
  * Возвращает серверный OAuth-токен Яндекс Диска.
  * Токен хранится только в свойствах скрипта и не передаётся браузеру.
@@ -2011,7 +2019,7 @@ function ensureYandexDiskFolder_(path, token) {
  * @param {string} fileName
  * @returns {string} Путь app:/..., который записывается в ячейку.
  */
-function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName) {
+function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName, fileBytes) {
   const token = getYandexDiskOAuthToken_();
   const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
   const userFolder = sanitizeYandexDiskPathPart_(userFolderName);
@@ -2019,17 +2027,24 @@ function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName) {
   const userPath = rootPath + '/' + userFolder;
   const filePath = userPath + '/' + safeFileName;
 
-  ensureYandexDiskFolder_(rootPath, token);
+  const rootCache = CacheService.getScriptCache();
+  const rootCacheKey = 'YANDEX_DISK_ROOT_' + Utilities.base64EncodeWebSafe(rootPath).replace(/=+$/g, '');
+  if (rootCache.get(rootCacheKey) !== '1') {
+    ensureYandexDiskFolder_(rootPath, token);
+    rootCache.put(rootCacheKey, '1', 21600);
+  }
   ensureYandexDiskFolder_(userPath, token);
 
   // Сначала API выдаёт временный адрес для PUT-загрузки.
   const linkUrl = 'https://cloud-api.yandex.net/v1/disk/resources/upload?path=' +
     encodeURIComponent(filePath) + '&overwrite=true';
+  const uploadLinkStartedAt = Date.now();
   const linkResponse = UrlFetchApp.fetch(linkUrl, {
     method: 'get',
     headers: { Authorization: 'OAuth ' + token },
     muteHttpExceptions: true
   });
+  logAttachmentStage_('UPLOAD', 'Получение временного адреса Яндекс Диска', uploadLinkStartedAt);
   if (linkResponse.getResponseCode() !== 200) {
     throw yandexDiskResponseError_(linkResponse, 'получение адреса загрузки');
   }
@@ -2044,13 +2059,15 @@ function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName) {
     throw new Error('Яндекс Диск не вернул адрес загрузки файла.');
   }
 
+  const uploadBytesStartedAt = Date.now();
   const uploadResponse = UrlFetchApp.fetch(uploadInfo.href, {
     method: 'put',
     contentType: blob.getContentType() || 'application/octet-stream',
-    payload: blob.getBytes(),
+    payload: fileBytes || blob.getBytes(),
     muteHttpExceptions: true,
     timeoutSeconds: 300
   });
+  logAttachmentStage_('UPLOAD', 'Передача файла на Яндекс Диск', uploadBytesStartedAt);
   const uploadStatus = uploadResponse.getResponseCode();
   if (uploadStatus === 201) return filePath;
   if (uploadStatus !== 202) {
@@ -2083,13 +2100,16 @@ function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName) {
  * @returns {{fileName:string,mimeType:string,base64:string}}
  */
 function getAttachmentFromYandexDisk_(filePath) {
+  const totalStartedAt = Date.now();
   const token = getYandexDiskOAuthToken_();
   const url = 'https://cloud-api.yandex.net/v1/disk/resources/download?path=' + encodeURIComponent(filePath);
+  const linkStartedAt = Date.now();
   const linkResponse = UrlFetchApp.fetch(url, {
     method: 'get',
     headers: { Authorization: 'OAuth ' + token },
     muteHttpExceptions: true
   });
+  logAttachmentStage_('DOWNLOAD', 'Получение временного адреса Яндекс Диска', linkStartedAt);
   if (linkResponse.getResponseCode() !== 200) {
     throw yandexDiskResponseError_(linkResponse, 'получение адреса скачивания');
   }
@@ -2104,6 +2124,7 @@ function getAttachmentFromYandexDisk_(filePath) {
     throw new Error('Яндекс Диск не вернул адрес скачивания файла.');
   }
 
+  const fileDownloadStartedAt = Date.now();
   const fileResponse = UrlFetchApp.fetch(downloadInfo.href, {
     method: 'get',
     headers: { Authorization: 'OAuth ' + token },
@@ -2111,6 +2132,7 @@ function getAttachmentFromYandexDisk_(filePath) {
     followRedirects: true,
     timeoutSeconds: 300
   });
+  logAttachmentStage_('DOWNLOAD', 'Получение содержимого файла с Яндекс Диска', fileDownloadStartedAt);
   if (fileResponse.getResponseCode() !== 200) {
     throw yandexDiskResponseError_(fileResponse, 'скачивание файла');
   }
@@ -2118,11 +2140,16 @@ function getAttachmentFromYandexDisk_(filePath) {
   let fileName = String(filePath).split('/').pop() || 'document';
   try { fileName = decodeURIComponent(fileName); } catch (_error) {}
   const blob = fileResponse.getBlob();
-  return {
+  const fileBytes = blob.getBytes();
+  const encodeStartedAt = Date.now();
+  const result = {
     fileName,
     mimeType: blob.getContentType() || 'application/octet-stream',
-    base64: Utilities.base64Encode(fileResponse.getContent())
+    base64: Utilities.base64Encode(fileBytes)
   };
+  logAttachmentStage_('DOWNLOAD', 'Кодирование файла в Base64', encodeStartedAt);
+  logAttachmentStage_('DOWNLOAD', 'Общая обработка на Яндекс Диске', totalStartedAt);
+  return result;
 }
 
 /**
@@ -2150,7 +2177,12 @@ function moveYandexAttachmentToTrash_(filePath) {
 function testYandexDiskConnection() {
   const token = getYandexDiskOAuthToken_();
   const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
-  ensureYandexDiskFolder_(rootPath, token);
+  const rootCache = CacheService.getScriptCache();
+  const rootCacheKey = 'YANDEX_DISK_ROOT_' + Utilities.base64EncodeWebSafe(rootPath).replace(/=+$/g, '');
+  if (rootCache.get(rootCacheKey) !== '1') {
+    ensureYandexDiskFolder_(rootPath, token);
+    rootCache.put(rootCacheKey, '1', 21600);
+  }
   const url = 'https://cloud-api.yandex.net/v1/disk/resources?path=' + encodeURIComponent('app:/');
   const response = UrlFetchApp.fetch(url, {
     method: 'get',
@@ -2195,6 +2227,45 @@ function removeAttachmentStorageBlockFromNote_(note) {
   return (before + '\n' + after).replace(/^\s+|\s+$/g, '').replace(/\n{3,}/g, '\n\n');
 }
 
+/**
+ * Быстро находит строку пользователя для операций с файлами.
+ * Номер строки из браузера используется только как подсказка и обязательно
+ * перепроверяется по ФИО, дате рождения и СНИЛС; при устаревании выполняется
+ * прежний полный поиск по таблице.
+ * @returns {{rowIndex:number,row:Array<*>}|null}
+ */
+function findAuthenticatedAttachmentRow_(sheet, header, lastRow, lastCol, login, password, snils, preferredRowIndex) {
+  const authCols = getAuthColumnIndexes(header);
+  const snilsCol = getSnilsColumnIndex(header);
+  const normalizedLogin = normalizeLogin(login);
+  const expectedPassword = String(password || '').trim();
+  const normalizedSnils = normalizeSnils(snils);
+  const matches = row => {
+    if (!row || normalizeLogin(row[authCols.loginCol]) !== normalizedLogin) return false;
+    if (formatAuthPasswordValue_(row[authCols.passCol]).trim() !== expectedPassword) return false;
+    const rowSnils = snilsCol >= 0 ? normalizeSnils(row[snilsCol]) : '';
+    return !rowSnils || rowSnils === normalizedSnils;
+  };
+
+  const hintedRow = Number(preferredRowIndex);
+  if (Number.isInteger(hintedRow) && hintedRow >= 2 && hintedRow <= lastRow) {
+    const row = sheet.getRange(hintedRow, 1, 1, lastCol).getValues()[0];
+    if (matches(row)) return { rowIndex: hintedRow, row };
+  }
+
+  const { logins, passwords, snilsValues } = loadAuthColumns(sheet, lastRow - 1, authCols, snilsCol);
+  for (let i = 0; i < lastRow - 1; i++) {
+    if (normalizeLogin(logins[i][0]) !== normalizedLogin) continue;
+    if (formatAuthPasswordValue_(passwords[i][0]).trim() !== expectedPassword) continue;
+    const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
+    if (rowSnils && rowSnils !== normalizedSnils) continue;
+    const rowIndex = i + 2;
+    const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
+    return matches(row) ? { rowIndex, row } : null;
+  }
+  return null;
+}
+
 /** Читает адреса из примечания нового формата либо из старого значения ячейки. */
 function getAttachmentStorageValueFromParts_(cellValue, note) {
   return extractAttachmentStorageValueFromNote_(note) || formatCellValue(cellValue).trim();
@@ -2207,32 +2278,23 @@ function getAttachmentStorageValueFromCell_(cell) {
 }
 
 /**
- * Записывает технические адреса в служебный блок примечания, сохраняя историю изменений.
- * Технический блок заменяется целиком, история под ним остаётся.
+ * Формирует примечание FILE-ячейки без отдельной записи в таблицу.
+ * Запись истории «С: ...» строится тем же помощником, что и обычные изменения.
  */
-function writeAttachmentStorageNote_(cell, storageValue, historyTimestamp) {
-  // Убираем только прежний технический блок, сохраняя всю обычную историю примечания.
+function buildAttachmentStorageNote_(cell, storageValue, historyTimestamp) {
   const previousAuditNote = removeAttachmentStorageBlockFromNote_(cell.getNote());
-  cell.setNote(previousAuditNote);
-
-  // Запись «С: ...» формирует общий механизм истории изменений.
-  prependSiteEditNote_(cell, historyTimestamp, storageValue);
-
-  // После этого добавляем отдельный машинный блок, не вмешиваясь в историю.
-  const auditNote = cell.getNote();
-  cell.setNote(
-    ATTACHMENT_STORAGE_NOTE_START + '\n' +
+  const auditNote = buildSiteEditNote_(previousAuditNote, historyTimestamp, storageValue);
+  return ATTACHMENT_STORAGE_NOTE_START + '\n' +
     storageValue + '\n' +
-    ATTACHMENT_STORAGE_NOTE_END +
-    (auditNote ? '\n' + auditNote : '')
-  );
+    ATTACHMENT_STORAGE_NOTE_END + '\n' +
+    auditNote;
 }
 
 /**
  * Создаёт нативный файловый чип Google Таблиц через Sheets API.
  * Такой чип сохраняет карточку предпросмотра при наведении.
  */
-function setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, googleUrl) {
+function setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, googleUrl, note) {
   const spreadsheetId = extractGoogleResourceId_(CONFIG.SPREADSHEET_URL);
   const endpoint = 'https://sheets.googleapis.com/v4/spreadsheets/' +
     encodeURIComponent(spreadsheetId) + ':batchUpdate';
@@ -2252,10 +2314,11 @@ function setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, googleUrl) {
             chipRuns: [{
               startIndex: 0,
               chip: { richLinkProperties: { uri: googleUrl } }
-            }]
+            }],
+            note: note
           }]
         }],
-        fields: 'userEnteredValue,chipRuns'
+        fields: 'userEnteredValue,chipRuns,note'
       }
     }]
   };
@@ -2281,13 +2344,15 @@ function saveAttachmentStorageCell_(sheet, rowIndex, columnIndex, storageValue, 
   const storage = parseAttachmentStorageValue_(storageValue);
   if (!storage.googleUrl) throw new Error('Для прикреплённого файла отсутствует ссылка Google Drive.');
   const cell = sheet.getRange(rowIndex, columnIndex);
-  writeAttachmentStorageNote_(cell, storageValue, historyTimestamp);
+  const note = buildAttachmentStorageNote_(cell, storageValue, historyTimestamp);
 
   try {
-    setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, storage.googleUrl);
+    // Один Sheets API-запрос записывает примечание и чип предпросмотра одновременно.
+    setGoogleDriveFileChip_(sheet, rowIndex, columnIndex, storage.googleUrl, note);
     return { googleChipOk: true };
   } catch (error) {
     Logger.log('Не удалось создать предпросмотр Google Drive-чипа: ' + error.message);
+    cell.setNote(note);
     const linkValue = SpreadsheetApp.newRichTextValue()
       .setText(storage.googleUrl)
       .setLinkUrl(storage.googleUrl)
@@ -2371,6 +2436,7 @@ function movePreviousAttachmentToTrash_(value, options = {}) {
  * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean},yandexBackupOk:boolean,yandexBackupError?:string,googleChipOk:boolean}}
  */
 function uploadDocumentAttachment(formData) {
+  const totalStartedAt = Date.now();
   const payload = formData || {};
   const columnName = String(payload.columnName || '');
   const fieldConfig = getDocumentFieldConfig_(columnName);
@@ -2379,9 +2445,10 @@ function uploadDocumentAttachment(formData) {
   }
 
   const file = payload.attachmentFile;
-  if (!file || typeof file.getBytes !== 'function' || !file.getBytes().length) {
-    throw new Error('Выберите файл для загрузки.');
-  }
+  if (!file || typeof file.getBytes !== 'function') throw new Error('Выберите файл для загрузки.');
+  const fileBytes = file.getBytes();
+  if (!fileBytes.length) throw new Error('Выберите файл для загрузки.');
+  Logger.log(`[ATTACHMENT][UPLOAD] Размер файла: ${fileBytes.length} байт`);
 
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
@@ -2393,21 +2460,16 @@ function uploadDocumentAttachment(formData) {
   const targetCol = header.indexOf(columnName);
   if (targetCol === -1) throw new Error('Колонка не найдена.');
 
-  const authCols = getAuthColumnIndexes(header);
-  const snilsCol = getSnilsColumnIndex(header);
-  const rowCount = lastRow - 1;
-  const { logins, passwords, snilsValues } = loadAuthColumns(sheet, rowCount, authCols, snilsCol);
-  const normalizedLogin = normalizeLogin(payload.login);
-  const password = String(payload.password || '').trim();
-  const normalizedSnils = normalizeSnils(payload.snils);
+  const rowSearchStartedAt = Date.now();
+  const authenticatedRow = findAuthenticatedAttachmentRow_(
+    sheet, header, lastRow, lastCol,
+    payload.login, payload.password, payload.snils, payload.sourceRowIndex
+  );
+  logAttachmentStage_('UPLOAD', 'Проверка пользователя и получение строки таблицы', rowSearchStartedAt);
+  if (!authenticatedRow) throw new Error('Не удалось подтвердить пользователя для загрузки файла.');
 
-  for (let i = 0; i < rowCount; i++) {
-    if (normalizeLogin(logins[i][0]) !== normalizedLogin || formatAuthPasswordValue_(passwords[i][0]).trim() !== password) continue;
-    const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
-    if (rowSnils && rowSnils !== normalizedSnils) continue;
-
-    const rowIndex = i + 2;
-    const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
+  const rowIndex = authenticatedRow.rowIndex;
+  const row = authenticatedRow.row;
     const targetCell = sheet.getRange(rowIndex, targetCol + 1);
     const previousStorageValue = getAttachmentStorageValueFromCell_(targetCell);
     const folderName = renderAttachmentTemplate_(DOCUMENTS_CONFIG.userFolder, header, row);
@@ -2425,15 +2487,19 @@ function uploadDocumentAttachment(formData) {
     );
 
     // Google остаётся основной копией: пока она не создана, ячейка и старая копия не меняются.
+    const googleStartedAt = Date.now();
     const uploadedGoogleFile = destinationFolder.createFile(file).setName(finalFileName);
     const googleUrl = uploadedGoogleFile.getUrl();
+    logAttachmentStage_('UPLOAD', 'Сохранение на Google Диск', googleStartedAt);
 
     let yandexPath = '';
     let yandexBackupError = '';
     try {
       // Используем то же имя, что и для документа: Яндекс Диск перезаписывает прежнюю копию.
       // Если запись нового пути в таблицу не удастся, прежний путь всё равно будет указывать на актуальный файл.
-      yandexPath = uploadAttachmentToYandexDisk_(file, folderName, finalFileName);
+      const yandexStartedAt = Date.now();
+      yandexPath = uploadAttachmentToYandexDisk_(file, folderName, finalFileName, fileBytes);
+      logAttachmentStage_('UPLOAD', 'Сохранение на Яндекс Диск', yandexStartedAt);
     } catch (error) {
       yandexBackupError = String(error && error.message || error || 'Неизвестная ошибка Яндекс Диска');
       Logger.log('Резервная копия вложения на Яндекс Диске не создана: ' + yandexBackupError);
@@ -2441,17 +2507,22 @@ function uploadDocumentAttachment(formData) {
 
     const newStorageValue = buildAttachmentStorageValue_(yandexPath, googleUrl);
     const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, CONFIG.DATE_FORMAT + ' HH:mm:ss');
+    const tableStartedAt = Date.now();
     const cellSaveStatus = saveAttachmentStorageCell_(
       sheet, rowIndex, targetCol + 1, newStorageValue, historyTimestamp
     );
+    logAttachmentStage_('UPLOAD', 'Запись адресов и чипа в таблицу', tableStartedAt);
 
     // Удаляем предыдущие копии только после того, как новая запись сохранена.
     // Если Яндекс не создал новую копию, старую резервную копию не трогаем.
+    const cleanupStartedAt = Date.now();
     movePreviousAttachmentToTrash_(previousStorageValue, {
       deleteYandex: Boolean(yandexPath),
       keepYandexPath: yandexPath
     });
+    logAttachmentStage_('UPLOAD', 'Удаление прежних копий', cleanupStartedAt);
 
+    logAttachmentStage_('UPLOAD', 'Общая длительность загрузки файла', totalStartedAt);
     return {
       ok: true,
       fileName: uploadedGoogleFile.getName(),
@@ -2460,9 +2531,6 @@ function uploadDocumentAttachment(formData) {
       yandexBackupError: yandexBackupError,
       googleChipOk: cellSaveStatus.googleChipOk
     };
-  }
-
-  throw new Error('Не удалось подтвердить пользователя для загрузки файла.');
 }
 
 
@@ -2514,7 +2582,7 @@ function revokeExistingAttachmentLinkSharing() {
  * @param {string} columnName
  * @returns {{fileName:string,mimeType:string,base64:string,storageSource:'yandex'|'google'}}
  */
-function getDocumentAttachmentContent(login, password, snils, columnName) {
+function getDocumentAttachmentContent(login, password, snils, columnName, sourceRowIndex) {
   const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'FILE') throw new Error('Для этого поля нет прикреплённого файла.');
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
@@ -2525,18 +2593,17 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
   const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
   const targetCol = header.indexOf(String(columnName));
   if (targetCol === -1) throw new Error('Колонка не найдена.');
-  const authCols = getAuthColumnIndexes(header);
-  const snilsCol = getSnilsColumnIndex(header);
-  const { logins, passwords, snilsValues } = loadAuthColumns(sheet, lastRow - 1, authCols, snilsCol);
-  const normalizedLogin = normalizeLogin(login);
-  const normalizedSnils = normalizeSnils(snils);
-  for (let i = 0; i < lastRow - 1; i++) {
-    if (normalizeLogin(logins[i][0]) !== normalizedLogin || formatAuthPasswordValue_(passwords[i][0]).trim() !== String(password || '').trim()) continue;
-    const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
-    if (rowSnils && rowSnils !== normalizedSnils) continue;
+  const rowSearchStartedAt = Date.now();
+  const authenticatedRow = findAuthenticatedAttachmentRow_(
+    sheet, header, lastRow, lastCol, login, password, snils, sourceRowIndex
+  );
+  logAttachmentStage_('DOWNLOAD', 'Проверка пользователя и получение строки таблицы', rowSearchStartedAt);
+  if (!authenticatedRow) throw new Error('Не удалось подтвердить пользователя для открытия файла.');
 
-    const attachmentCell = sheet.getRange(i + 2, targetCol + 1);
-    const storageValue = getAttachmentStorageValueFromCell_(attachmentCell);
+  const attachmentCell = sheet.getRange(authenticatedRow.rowIndex, targetCol + 1);
+  const storageValue = getAttachmentStorageValueFromParts_(
+    authenticatedRow.row[targetCol], attachmentCell.getNote()
+  );
     const storage = parseAttachmentStorageValue_(storageValue);
     let yandexError = null;
     if (storage.yandexPath) {
@@ -2556,13 +2623,17 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
       if (match) {
         try {
           const file = DriveApp.getFileById(match[1]);
+          const googleReadStartedAt = Date.now();
           const blob = file.getBlob();
-          return {
+          const fileBytes = blob.getBytes();
+          const googleResult = {
             fileName: file.getName(),
             mimeType: blob.getContentType() || 'application/octet-stream',
-            base64: Utilities.base64Encode(blob.getBytes()),
+            base64: Utilities.base64Encode(fileBytes),
             storageSource: 'google'
           };
+          logAttachmentStage_('DOWNLOAD', 'Чтение и кодирование с Google Диска', googleReadStartedAt);
+          return googleResult;
         } catch (error) {
           googleError = error;
           Logger.log('Не удалось открыть резервную копию Google Drive: ' + error.message);
@@ -2580,8 +2651,6 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
       );
     }
     throw new Error('Прикреплённый файл не найден.');
-  }
-  throw new Error('Не удалось подтвердить пользователя для открытия файла.');
 }
 
 
