@@ -2506,7 +2506,7 @@ function revokeExistingAttachmentLinkSharing() {
  * @param {string} password
  * @param {string} snils
  * @param {string} columnName
- * @returns {{fileName:string,mimeType:string,base64:string}}
+ * @returns {{fileName:string,mimeType:string,base64:string,storageSource:'yandex'|'google'}}
  */
 function getDocumentAttachmentContent(login, password, snils, columnName) {
   const fieldConfig = getDocumentFieldConfig_(columnName);
@@ -2535,7 +2535,9 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
     let yandexError = null;
     if (storage.yandexPath) {
       try {
-        return getAttachmentFromYandexDisk_(storage.yandexPath);
+        const yandexFile = getAttachmentFromYandexDisk_(storage.yandexPath);
+        yandexFile.storageSource = 'yandex';
+        return yandexFile;
       } catch (error) {
         yandexError = error;
         Logger.log('Не удалось открыть вложение с Яндекс Диска; выполняется переход к Google Drive: ' + error.message);
@@ -2552,7 +2554,8 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
           return {
             fileName: file.getName(),
             mimeType: blob.getContentType() || 'application/octet-stream',
-            base64: Utilities.base64Encode(blob.getBytes())
+            base64: Utilities.base64Encode(blob.getBytes()),
+            storageSource: 'google'
           };
         } catch (error) {
           googleError = error;
