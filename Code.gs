@@ -2500,7 +2500,9 @@ function uploadDocumentAttachment(formData) {
 
     // Google остаётся основной копией: пока она не создана, ячейка и старая копия не меняются.
     const googleStartedAt = Date.now();
-    const uploadedGoogleFile = destinationFolder.createFile(file).setName(finalFileName);
+    // Имя задаём Blob до создания файла, чтобы не выполнять отдельное переименование на Drive.
+    file.setName(finalFileName);
+    const uploadedGoogleFile = destinationFolder.createFile(file);
     const googleUrl = uploadedGoogleFile.getUrl();
     logAttachmentStage_('UPLOAD', 'Сохранение на Google Диск', googleStartedAt);
 
