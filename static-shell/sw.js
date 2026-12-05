@@ -11,6 +11,14 @@ const SHELL_URLS = [
 const SHELL_PATHS = new Set(
   SHELL_URLS.map(path => new URL(path, self.registration.scope).pathname)
 );
+const SCOPE_PATH = new URL(self.registration.scope).pathname;
+const SHELL_INDEX_URL = new URL('./index.html', self.registration.scope).href;
+const SHELL_INDEX_PATH = new URL(SHELL_INDEX_URL).pathname;
+const SHELL_NAVIGATION_PATHS = new Set([
+  SCOPE_PATH,
+  SCOPE_PATH.endsWith('/') ? SCOPE_PATH.slice(0, -1) : SCOPE_PATH,
+  SHELL_INDEX_PATH
+]);
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -37,33 +45,35 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   const scopeUrl = new URL(self.registration.scope);
 
-  // Кэшируем только собственные файлы статической оболочки.
-  // Запросы к Apps Script, Google Sheets, Drive и другим доменам не перехватываются.
-  // Не перехватываем внешние запросы, неизвестные пути и URL с query-параметрами.
-  // Кэшируются только перечисленные статические файлы оболочки.
-  if (url.origin !== self.location.origin ||
-      !url.pathname.startsWith(scopeUrl.pathname) ||
-      url.search ||
-      !SHELL_PATHS.has(url.pathname)) {
-    return;
-  }
+  if (url.origin !== self.location.origin) return;
 
-  if (request.mode === 'navigate') {
-    const shellUrl = new URL('./index.html', self.registration.scope).href;
-
+  // Навигацию к оболочке обрабатываем до проверки обычных asset-путей:
+  // браузер может открыть GitHub Pages URL как со завершающим "/", так и без него.
+  if (request.mode === 'navigate' &&
+      !url.search &&
+      SHELL_NAVIGATION_PATHS.has(url.pathname)) {
     event.respondWith(
-      caches.match(shellUrl).then(cached => cached || fetch(request))
+      caches.match(SHELL_INDEX_URL).then(cached => cached || fetch(request))
     );
 
+    // Фоновое обновление index.html выполняется только при наличии сети.
     event.waitUntil(
-      fetch(shellUrl)
+      fetch(SHELL_INDEX_URL)
         .then(response => {
           if (!response.ok) throw new Error('Shell refresh failed');
           return caches.open(CACHE_NAME)
-            .then(cache => cache.put(shellUrl, response));
+            .then(cache => cache.put(SHELL_INDEX_URL, response));
         })
         .catch(() => undefined)
     );
+    return;
+  }
+
+  // Кэшируем только конкретные статические файлы внутри scope.
+  // Query-параметры, неизвестные пути и внешние домены не сохраняются.
+  if (!url.pathname.startsWith(scopeUrl.pathname) ||
+      url.search ||
+      !SHELL_PATHS.has(url.pathname)) {
     return;
   }
 
