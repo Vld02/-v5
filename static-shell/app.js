@@ -3516,9 +3516,11 @@
 
   function getAttendanceSelectedValues() {
     return [...tbody.rows]
-      .map(r => {
-        const selected = r.querySelector('.fio-option.selected');
-        return selected ? selected.innerText : '';
+      .map(row => {
+        const rowState = ensureAttendanceState(getRowId(row));
+        return rowState.selectedFio && rowState.options.includes(rowState.selectedFio)
+          ? rowState.selectedFio
+          : '';
       })
       .filter(Boolean);
   }
@@ -4569,18 +4571,34 @@
     return new Promise(resolve => {
       google.script.run
         .withSuccessHandler(results => {
+          if (!Array.isArray(results) || results.length !== changedRows.length) {
+            matchInFlight = false;
+            showAttendanceNotice('Сервер вернул некорректный ответ при подборе ФИО');
+            resolve();
+            return;
+          }
+          let hasUnmatchedNames = false;
           results.forEach((data, i) => {
             const changed = changedRows[i];
             if (!changed || !changed.row.isConnected) return;
-
+            if (changed.input && (!data || !Array.isArray(data.options) || !data.options.length)) {
+              hasUnmatchedNames = true;
+            }
             renderResult(changed.row, data);
             changed.rowState.lastMatchedInput = changed.input;
           });
           matchInFlight = false;
+          if (hasUnmatchedNames) {
+            showAttendanceNotice('Не удалось подобрать полное ФИО для одной или нескольких строк');
+          }
           resolve();
         })
-        .withFailureHandler(() => {
+        .withFailureHandler(error => {
           matchInFlight = false;
+          const message = String(error && error.message || error || '').trim();
+          showAttendanceNotice(message
+            ? 'Не удалось подобрать полные ФИО: ' + message
+            : 'Не удалось подобрать полные ФИО. Проверьте доступ и данные спортсменов.');
           resolve();
         })
         .findNames(
