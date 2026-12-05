@@ -80,28 +80,48 @@
   }
 
   function readUploadForm(form) {
-    if (!(form instanceof HTMLFormElement)) {
-      throw createError('Для загрузки файла требуется HTML-форма.', 'TypeError');
-    }
-
-    const fileInput = form.querySelector('input[type="file"][name="attachmentFile"]') ||
-      form.querySelector('input[type="file"]');
-    if (!fileInput || !fileInput.files || fileInput.files.length !== 1) {
-      throw createError('Выберите один файл для прикрепления.', 'TypeError');
-    }
-
-    const formFields = Array.from(form.elements)
-      .filter(element => element.name && !element.disabled && element.type !== 'file')
-      .map(element => ({
-        name: String(element.name),
-        value: String(element.value == null ? '' : element.value)
-      }));
-
-    return {
-      args: [],
-      formFields,
-      file: fileInput.files[0]
-    };
+    return new Promise((resolve, reject) => {
+      try {
+        if (!(form instanceof HTMLFormElement)) {
+          throw createError('Для загрузки файла требуется HTML-форма.', 'TypeError');
+        }
+        const fileInput = form.querySelector('input[type="file"][name="attachmentFile"]') ||
+          form.querySelector('input[type="file"]');
+        if (!fileInput || !fileInput.files || fileInput.files.length !== 1) {
+          throw createError('Выберите один файл для прикрепления.', 'TypeError');
+        }
+        const file = fileInput.files[0];
+        const payload = {};
+        Array.from(form.elements)
+          .filter(element => element.name && !element.disabled && element.type !== 'file')
+          .forEach(element => {
+            payload[String(element.name)] = String(element.value == null ? '' : element.value);
+          });
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result || '');
+          const separator = dataUrl.indexOf(',');
+          if (separator < 0) {
+            reject(createError('Не удалось прочитать содержимое выбранного файла.', 'FileReadError'));
+            return;
+          }
+          payload.attachmentFileName = String(file.name || 'document');
+          payload.attachmentFileMimeType = String(file.type || 'application/octet-stream');
+          payload.attachmentFileBase64 = dataUrl.slice(separator + 1);
+          resolve([payload]);
+        };
+        reader.onerror = () => reject(createError(
+          reader.error && reader.error.message
+            ? reader.error.message
+            : 'Браузер не смог прочитать выбранный файл.',
+          'FileReadError'
+        ));
+        reader.onabort = () => reject(createError('Чтение файла было прервано.', 'AbortError'));
+        reader.readAsDataURL(file);
+      } catch (error) {
+        reject(error);
+      }
+    });
   }
 
   function callFailure(item, error) {
@@ -163,11 +183,6 @@
         method: item.method,
         args: item.args
       };
-
-      if (item.file) {
-        message.formFields = item.formFields;
-        message.file = item.file;
-      }
 
       try {
         connection.source.postMessage(
@@ -326,68 +341,57 @@
   }
 
   function invoke(method, args, handlers) {
+    const failAsync = error => window.setTimeout(() => callFailure({
+      failureHandler: handlers.failureHandler,
+      userObject: handlers.userObject
+    }, error), 0);
     if (!ALLOWED_METHODS.has(method)) {
-      window.setTimeout(() => {
-        callFailure({
-          failureHandler: handlers.failureHandler,
-          userObject: handlers.userObject
-        }, createError('Метод не разрешён в клиентском bridge: ' + method, 'TypeError'));
-      }, 0);
+      failAsync(createError('Метод не разрешён в клиентском bridge: ' + method, 'TypeError'));
       return;
     }
-
     if (!connection || !connection.ready) {
-      window.setTimeout(() => {
-        callFailure({
-          failureHandler: handlers.failureHandler,
-          userObject: handlers.userObject
-        }, createError('Failed to fetch: соединение с Apps Script не готово.', 'NetworkError'));
-      }, 0);
+      failAsync(createError('Failed to fetch: соединение с Apps Script не готово.', 'NetworkError'));
       return;
     }
-
     if (pending.size >= MAX_QUEUED_CALLS) {
-      window.setTimeout(() => {
-        callFailure({
-          failureHandler: handlers.failureHandler,
-          userObject: handlers.userObject
-        }, createError('Очередь запросов к Apps Script переполнена.', 'QuotaExceededError'));
-      }, 0);
+      failAsync(createError('Очередь запросов к Apps Script переполнена.', 'QuotaExceededError'));
       return;
     }
-
-    let transfer = { args, file: null, formFields: null };
-    try {
-      if (method === 'uploadDocumentAttachment') {
-        if (args.length !== 1) throw createError('Неверные аргументы загрузки файла.', 'TypeError');
-        transfer = readUploadForm(args[0]);
-      }
-    } catch (error) {
-      window.setTimeout(() => callFailure({
-        failureHandler: handlers.failureHandler,
-        userObject: handlers.userObject
-      }, error), 0);
+    if (method === 'uploadDocumentAttachment' && (!Array.isArray(args) || args.length !== 1)) {
+      failAsync(createError('Неверные аргументы загрузки файла.', 'TypeError'));
       return;
     }
-
     const requestId = makeRequestId();
     const item = {
       requestId,
       method,
-      args: transfer.args,
-      file: transfer.file,
-      formFields: transfer.formFields,
+      args,
       successHandler: handlers.successHandler,
       failureHandler: handlers.failureHandler,
       userObject: handlers.userObject,
       active: false,
       timer: 0
     };
-
+    // Сначала резервируем место в очереди. Так параллельные чтения файлов
+    // тоже учитываются в общем лимите ожидающих запросов.
     pending.set(requestId, item);
+    if (method === 'uploadDocumentAttachment') {
+      readUploadForm(args[0])
+        .then(uploadArgs => {
+          if (!pending.has(requestId)) return;
+          // Обычный объект с Base64 проходит через postMessage и google.script.run
+          // без передачи input[type="file"] через сериализацию HTML-формы.
+          item.args = uploadArgs;
+          queue.push(item);
+          dispatchQueue();
+        })
+        .catch(error => settleRequest(requestId, null, error));
+      return;
+    }
     queue.push(item);
     dispatchQueue();
   }
+
 
   function createRunner(handlers) {
     const current = {
