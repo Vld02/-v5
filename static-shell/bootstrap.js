@@ -402,6 +402,10 @@
       return;
     }
 
+    // Регистрируем Service Worker как можно раньше, пока загружается интерфейс.
+    // Это даёт precache время завершить установку до следующего открытия страницы.
+    registerServiceWorker();
+
     // Обновление публичного снимка не блокирует интерфейс и не требуется для офлайн-запуска.
     refreshPublicConfigCache();
     registerConnectionRecovery();
@@ -423,7 +427,6 @@
       showConnectionError(error && error.message ? error.message : String(error));
     }
 
-    registerServiceWorker();
   }
 
   initialize();
