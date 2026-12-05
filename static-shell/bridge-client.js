@@ -166,6 +166,14 @@
       item.active = true;
       activeCalls += 1;
       item.timer = window.setTimeout(() => {
+        if (connection) {
+          // Ответ не пришёл. Операцию нельзя безопасно отправлять повторно:
+          // сервер мог выполнить её до потери ответа. Закрываем канал и
+          // запускаем только восстановление соединения.
+          disconnect('Apps Script не вернул ответ на запрос');
+          return;
+        }
+
         settleRequest(
           item.requestId,
           null,
@@ -263,6 +271,7 @@
     }
     failAllPending(message || 'соединение с iframe завершено');
     if (current.frame && current.frame.isConnected) current.frame.remove();
+    window.dispatchEvent(new CustomEvent('dbv5:bridge-disconnected'));
   }
 
   function connect(baseUrl) {
