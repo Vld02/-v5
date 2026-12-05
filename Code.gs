@@ -1704,10 +1704,12 @@ function loadFullNames() {
 }
 
 /**
- * Подбирает лучшие варианты полного ФИО для одного ввода.
- * @param {string} input Сокращенное ФИО.
- * @param {Array<Object>} fullNames Полный справочник ФИО.
- * @returns {{selected:string,options:string[]}|null}
+ * Считает лучшее совпадение сокращённого ввода с одной записью полного ФИО.
+ * Учитывает вариант с пробелами и слитный ввод фамилии с инициалами.
+ * @param {string} input Сокращённое ФИО.
+ * @param {{original:string,last:string,first:string,middle:string}} full Кандидат из справочника.
+ * @param {number} maxErrors Допустимое число ошибок.
+ * @returns {{original:string,lastCost:number,totalCost:number}|null}
  */
 function calculateInputMatch_(input, full, maxErrors) {
   const short = normalizeShortName(input);
