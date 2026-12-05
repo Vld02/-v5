@@ -2587,7 +2587,7 @@ function movePreviousAttachmentToTrash_(value, options = {}) {
 /**
  * Загружает основной файл в Google Drive и пытается создать резервную копию на Яндекс Диске.
  * В ячейке хранится единая запись с двумя адресами; ошибка Яндекса не отменяет Google-загрузку.
- * @param {{login:string,password:string,snils:string,adminFio?:string,columnName:string,attachmentFile:GoogleAppsScript.Base.Blob}} formData
+ * @param {{login:string,password:string,snils:string,adminAccessToken?:string,columnName:string,attachmentFile:GoogleAppsScript.Base.Blob}} formData
  * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean},yandexBackupOk:boolean,yandexBackupError?:string}}
  */
 /**
@@ -2639,7 +2639,11 @@ function beginAttachmentUploadRequest_(requestId) {
  * Возвращает состояние загрузки без повторной передачи файла в Apps Script.
  * @returns {{status:'missing'|'pending'|'complete'|'failed',result?:Object,message?:string}}
  */
-function getAttachmentUploadRequestStatus(requestId) {
+function getAttachmentUploadRequestStatus(requestId, login, password, snils) {
+  if (!findAuthenticatedResultRowForAccess_(login, password, snils)) {
+    throw new Error('Для проверки состояния загрузки необходимо подтвердить вход.');
+  }
+
   const key = getAttachmentUploadRequestCacheKey_(requestId);
   if (!key) return { status: 'missing' };
 
@@ -2691,6 +2695,10 @@ function updateAttachmentUploadCopies_(requestId, copies) {
  */
 function uploadDocumentAttachment(formData) {
   const payload = formData || {};
+  if (!findAuthenticatedResultRowForAccess_(payload.login, payload.password, payload.snils)) {
+    throw new Error('Для загрузки файла необходимо подтвердить вход.');
+  }
+
   const requestId = String(payload.uploadRequestId || '').trim();
 
   // Совместимость с вызовами старого интерфейса без идентификатора операции.
@@ -2734,7 +2742,7 @@ function uploadDocumentAttachmentInternal_(formData) {
   const payload = formData || {};
   const columnName = String(payload.columnName || '');
   const fieldConfig = getDocumentFieldConfig_(columnName);
-  if (!fieldConfig || fieldConfig.rule !== 'FILE' || !canEditDocumentField_(fieldConfig, payload.adminFio)) {
+  if (!fieldConfig || fieldConfig.rule !== 'FILE' || !canEditDocumentField_(fieldConfig, payload.adminAccessToken)) {
     throw new Error('Для этого поля прикрепление файла не настроено.');
   }
 
