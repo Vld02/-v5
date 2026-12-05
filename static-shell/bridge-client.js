@@ -1,0 +1,426 @@
+(() => {
+  'use strict';
+
+  const CHANNEL = 'DBV5_STATIC_SHELL_BRIDGE';
+  const MAX_CONCURRENT_CALLS = 10;
+  const MAX_QUEUED_CALLS = 250;
+
+  const ALLOWED_METHODS = new Set([
+    'checkLogin',
+    'loadAthleteDirectoryForClient',
+    'logPageOpen',
+    'logAuthAttempt',
+    'updateSessionLogIp',
+    'logUserAction',
+    'logSessionResult',
+    'logLocalData',
+    'logSectionVisit',
+    'getFieldSuggestions',
+    'getDocumentAttachmentContent',
+    'getAttachmentUploadRequestStatus',
+    'updateResultCell',
+    'getTrainingHistory',
+    'findNames',
+    'uploadDocumentAttachment'
+  ]);
+
+  const METHOD_TIMEOUTS = Object.freeze({
+    checkLogin: 60000,
+    loadAthleteDirectoryForClient: 90000,
+    getDocumentAttachmentContent: 90000,
+    uploadDocumentAttachment: 180000,
+    getAttachmentUploadRequestStatus: 60000,
+    updateResultCell: 90000,
+    getTrainingHistory: 90000,
+    findNames: 60000,
+    getFieldSuggestions: 60000,
+    logPageOpen: 45000,
+    logAuthAttempt: 45000,
+    updateSessionLogIp: 45000,
+    logUserAction: 45000,
+    logSessionResult: 45000,
+    logLocalData: 45000,
+    logSectionVisit: 45000
+  });
+
+  let connection = null;
+  let requestCounter = 0;
+  let activeCalls = 0;
+  const pending = new Map();
+  const queue = [];
+
+  function createError(message, name) {
+    const error = new Error(String(message || 'Ошибка связи с сервером.'));
+    error.name = name || 'Error';
+    return error;
+  }
+
+  function isAppsScriptOrigin(origin) {
+    try {
+      const url = new URL(origin);
+      const host = url.hostname.toLowerCase();
+      return url.protocol === 'https:' &&
+        (host === 'script.google.com' || host.endsWith('.googleusercontent.com'));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function makeRequestId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID();
+    }
+    requestCounter += 1;
+    return 'dbv5_' + Date.now().toString(36) + '_' +
+      requestCounter.toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function getTimeout(method) {
+    return METHOD_TIMEOUTS[method] || 60000;
+  }
+
+  function readUploadForm(form) {
+    if (!(form instanceof HTMLFormElement)) {
+      throw createError('Для загрузки файла требуется HTML-форма.', 'TypeError');
+    }
+
+    const fileInput = form.querySelector('input[type="file"][name="attachmentFile"]') ||
+      form.querySelector('input[type="file"]');
+    if (!fileInput || !fileInput.files || fileInput.files.length !== 1) {
+      throw createError('Выберите один файл для прикрепления.', 'TypeError');
+    }
+
+    const formFields = Array.from(form.elements)
+      .filter(element => element.name && !element.disabled && element.type !== 'file')
+      .map(element => ({
+        name: String(element.name),
+        value: String(element.value == null ? '' : element.value)
+      }));
+
+    return {
+      args: [],
+      formFields,
+      file: fileInput.files[0]
+    };
+  }
+
+  function callFailure(item, error) {
+    if (typeof item.failureHandler !== 'function') return;
+    try {
+      item.failureHandler(error, item.userObject);
+    } catch (_) {
+      // Ошибка пользовательского callback не должна останавливать очередь bridge.
+    }
+  }
+
+  function callSuccess(item, result) {
+    if (typeof item.successHandler !== 'function') return;
+    try {
+      item.successHandler(result, item.userObject);
+    } catch (_) {
+      // Ошибка пользовательского callback не должна останавливать очередь bridge.
+    }
+  }
+
+  function settleRequest(requestId, result, error) {
+    const item = pending.get(requestId);
+    if (!item) return;
+
+    pending.delete(requestId);
+    if (item.timer) window.clearTimeout(item.timer);
+    if (item.active) activeCalls = Math.max(0, activeCalls - 1);
+
+    if (error) callFailure(item, error);
+    else callSuccess(item, result);
+
+    dispatchQueue();
+  }
+
+  function dispatchQueue() {
+    if (!connection || !connection.ready) return;
+
+    while (activeCalls < MAX_CONCURRENT_CALLS && queue.length) {
+      const item = queue.shift();
+      if (!pending.has(item.requestId)) continue;
+
+      item.active = true;
+      activeCalls += 1;
+      item.timer = window.setTimeout(() => {
+        settleRequest(
+          item.requestId,
+          null,
+          createError(
+            'Истекло время ожидания ответа Apps Script. Операция не отправляется повторно автоматически.',
+            'TimeoutError'
+          )
+        );
+      }, getTimeout(item.method));
+
+      const message = {
+        channel: CHANNEL,
+        type: 'call',
+        requestId: item.requestId,
+        method: item.method,
+        args: item.args
+      };
+
+      if (item.file) {
+        message.formFields = item.formFields;
+        message.file = item.file;
+      }
+
+      try {
+        connection.frame.contentWindow.postMessage(message, connection.origin);
+      } catch (_) {
+        settleRequest(
+          item.requestId,
+          null,
+          createError('Failed to fetch: не удалось передать запрос в iframe Apps Script.', 'NetworkError')
+        );
+      }
+    }
+  }
+
+  function onBridgeMessage(state, event) {
+    if (connection !== state) return;
+    if (event.source !== state.frame.contentWindow) return;
+    if (!isAppsScriptOrigin(event.origin)) return;
+
+    const message = event.data;
+    if (!message || message.channel !== CHANNEL) return;
+
+    if (message.type === 'ready') {
+      if (state.ready) return;
+      state.ready = true;
+      state.origin = event.origin;
+      window.clearTimeout(state.handshakeTimer);
+      state.resolveReady();
+      dispatchQueue();
+      return;
+    }
+
+    if (!state.ready || event.origin !== state.origin) return;
+    if (typeof message.requestId !== 'string') return;
+
+    if (message.type === 'result') {
+      settleRequest(message.requestId, message.result, null);
+    } else if (message.type === 'error') {
+      settleRequest(
+        message.requestId,
+        null,
+        createError(message.error || 'Apps Script вернул ошибку.', message.name || 'Error')
+      );
+    }
+  }
+
+  function failAllPending(message) {
+    const error = createError(
+      'Failed to fetch: ' + message + '. Операции не повторяются автоматически.',
+      'NetworkError'
+    );
+    for (const [requestId, item] of pending) {
+      if (item.timer) window.clearTimeout(item.timer);
+      callFailure(item, error);
+      pending.delete(requestId);
+    }
+    queue.length = 0;
+    activeCalls = 0;
+  }
+
+  function disconnect(message) {
+    const current = connection;
+    if (!current) return;
+
+    connection = null;
+    window.removeEventListener('message', current.onMessage);
+    window.clearTimeout(current.handshakeTimer);
+    failAllPending(message || 'соединение с iframe завершено');
+    if (current.frame && current.frame.isConnected) current.frame.remove();
+  }
+
+  function connect(baseUrl) {
+    disconnect('повторное подключение bridge');
+
+    return new Promise((resolve, reject) => {
+      let endpoint;
+      try {
+        endpoint = new URL(baseUrl);
+        if (endpoint.protocol !== 'https:' || endpoint.hostname !== 'script.google.com' ||
+            !/^\/macros\/s\/[^/]+\/exec\/?$/.test(endpoint.pathname)) {
+          throw new Error('Некорректный URL Apps Script для iframe bridge.');
+        }
+        endpoint.searchParams.set('view', 'localShellBridge');
+      } catch (error) {
+        reject(error);
+        return;
+      }
+
+      const frame = document.createElement('iframe');
+      frame.title = 'Скрытый серверный канал ДБВv5';
+      frame.setAttribute('aria-hidden', 'true');
+      frame.tabIndex = -1;
+      frame.style.cssText = [
+        'position:fixed',
+        'width:1px',
+        'height:1px',
+        'left:-10000px',
+        'top:-10000px',
+        'opacity:0',
+        'border:0',
+        'pointer-events:none'
+      ].join(';');
+
+      const state = {
+        frame,
+        ready: false,
+        origin: '',
+        handshakeTimer: 0,
+        onMessage: null,
+        resolveReady: null,
+        rejectReady: null
+      };
+      connection = state;
+
+      state.onMessage = event => onBridgeMessage(state, event);
+      state.resolveReady = () => resolve();
+      state.rejectReady = error => reject(error);
+
+      window.addEventListener('message', state.onMessage);
+      state.handshakeTimer = window.setTimeout(() => {
+        if (connection !== state || state.ready) return;
+        disconnect('Apps Script не установил связь с родительской страницей за отведённое время');
+        state.rejectReady(createError(
+          'Не удалось установить iframe bridge. Проверьте, что в тестовом Apps Script добавлен LocalShellBridge.html и опубликована новая версия.',
+          'TimeoutError'
+        ));
+      }, 20000);
+
+      frame.addEventListener('error', () => {
+        if (connection !== state) return;
+        disconnect('браузер не смог загрузить iframe Apps Script');
+        state.rejectReady(createError('Не удалось загрузить iframe Apps Script.', 'NetworkError'));
+      }, { once: true });
+
+      frame.src = endpoint.toString();
+      document.body.appendChild(frame);
+    });
+  }
+
+  function invoke(method, args, handlers) {
+    if (!ALLOWED_METHODS.has(method)) {
+      window.setTimeout(() => {
+        callFailure({
+          failureHandler: handlers.failureHandler,
+          userObject: handlers.userObject
+        }, createError('Метод не разрешён в клиентском bridge: ' + method, 'TypeError'));
+      }, 0);
+      return;
+    }
+
+    if (!connection || !connection.ready) {
+      window.setTimeout(() => {
+        callFailure({
+          failureHandler: handlers.failureHandler,
+          userObject: handlers.userObject
+        }, createError('Failed to fetch: соединение с Apps Script не готово.', 'NetworkError'));
+      }, 0);
+      return;
+    }
+
+    if (pending.size >= MAX_QUEUED_CALLS) {
+      window.setTimeout(() => {
+        callFailure({
+          failureHandler: handlers.failureHandler,
+          userObject: handlers.userObject
+        }, createError('Очередь запросов к Apps Script переполнена.', 'QuotaExceededError'));
+      }, 0);
+      return;
+    }
+
+    let transfer = { args, file: null, formFields: null };
+    try {
+      if (method === 'uploadDocumentAttachment') {
+        if (args.length !== 1) throw createError('Неверные аргументы загрузки файла.', 'TypeError');
+        transfer = readUploadForm(args[0]);
+      }
+    } catch (error) {
+      window.setTimeout(() => callFailure({
+        failureHandler: handlers.failureHandler,
+        userObject: handlers.userObject
+      }, error), 0);
+      return;
+    }
+
+    const requestId = makeRequestId();
+    const item = {
+      requestId,
+      method,
+      args: transfer.args,
+      file: transfer.file,
+      formFields: transfer.formFields,
+      successHandler: handlers.successHandler,
+      failureHandler: handlers.failureHandler,
+      userObject: handlers.userObject,
+      active: false,
+      timer: 0
+    };
+
+    pending.set(requestId, item);
+    queue.push(item);
+    dispatchQueue();
+  }
+
+  function createRunner(handlers) {
+    const current = {
+      successHandler: handlers.successHandler || null,
+      failureHandler: handlers.failureHandler || null,
+      userObject: handlers.userObject
+    };
+
+    return new Proxy(Object.create(null), {
+      get(_target, property) {
+        if (property === 'withSuccessHandler') {
+          return callback => createRunner({
+            successHandler: typeof callback === 'function' ? callback : null,
+            failureHandler: current.failureHandler,
+            userObject: current.userObject
+          });
+        }
+        if (property === 'withFailureHandler') {
+          return callback => createRunner({
+            successHandler: current.successHandler,
+            failureHandler: typeof callback === 'function' ? callback : null,
+            userObject: current.userObject
+          });
+        }
+        if (property === 'withUserObject') {
+          return userObject => createRunner({
+            successHandler: current.successHandler,
+            failureHandler: current.failureHandler,
+            userObject
+          });
+        }
+        if (property === 'then' || property === 'catch' || property === 'finally') return undefined;
+        if (typeof property !== 'string') return undefined;
+
+        return (...args) => invoke(property, args, current);
+      }
+    });
+  }
+
+  window.google = window.google || {};
+  window.google.script = window.google.script || {};
+  Object.defineProperty(window.google.script, 'run', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return createRunner({});
+    }
+  });
+
+  window.DBV5Bridge = Object.freeze({
+    connect,
+    disconnect,
+    isConnected: () => Boolean(connection && connection.ready)
+  });
+})();
