@@ -492,6 +492,7 @@ function createBootstrapEnvironment() {
   const elements = new Map();
   const eventListeners = new Map();
   const scripts = [];
+  const bootstrapOrder = [];
   const connectionAttempts = [];
   const storage = new Map();
   const scheduledTimers = new Map();
@@ -577,6 +578,7 @@ function createBootstrapEnvironment() {
     element.parentNode = document.body;
     element.isConnected = true;
     scripts.push(element.src);
+    bootstrapOrder.push('script:' + element.src);
     if (element.src === './app.js') {
       setTimeout(() => {
         if (typeof element.onload === 'function') element.onload();
@@ -622,7 +624,15 @@ function createBootstrapEnvironment() {
   const context = {
     window,
     document,
-    navigator: { serviceWorker: { register: () => Promise.resolve() } },
+    navigator: {
+      serviceWorker: {
+        register: () => {
+          bootstrapOrder.push('register-service-worker');
+          return Promise.resolve({ active: { state: 'activated' } });
+        },
+        ready: Promise.resolve({ active: { state: 'activated' } })
+      }
+    },
     location: { protocol: 'https:' },
     localStorage: {
       getItem: key => storage.has(key) ? storage.get(key) : null,
@@ -653,6 +663,7 @@ function createBootstrapEnvironment() {
   return {
     elements,
     scripts,
+    bootstrapOrder,
     connectionAttempts,
     timerDelays() {
       return [...scheduledTimers.values()].map(timer => timer.ms).sort((a, b) => a - b);
@@ -674,6 +685,11 @@ test('bootstrap retries forever with a short message and increasing capped inter
 
   await delay(20);
   assert.ok(env.scripts.includes('./app.js'), 'app.js must load without waiting for the iframe handshake');
+  assert.ok(
+    env.bootstrapOrder.indexOf('register-service-worker') <
+      env.bootstrapOrder.indexOf('script:./app.js'),
+    'Service Worker registration must start before app.js is loaded'
+  );
   assert.equal(env.connectionAttempts.length, 1);
 
   env.connectionAttempts[0].reject(new Error('offline'));
