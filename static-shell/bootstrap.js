@@ -373,7 +373,8 @@
   function registerConnectionRecovery() {
     window.addEventListener('offline', () => {
       showConnectionError();
-      if (window.DBV5Bridge && window.DBV5Bridge.isConnected()) {
+      if (window.DBV5Bridge) {
+        // Закрываем и готовое соединение, и незавершённый handshake.
         window.DBV5Bridge.disconnect('браузер сообщил об отсутствии сети');
       }
       scheduleReconnect();
