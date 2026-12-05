@@ -81,6 +81,22 @@
       </p>
     </section>
 
+    <section class="panel" aria-labelledby="drive-test-title">
+      <h2 id="drive-test-title">Проверка сохранения в Google Drive</h2>
+      <p class="hint">
+        Будет создана отдельная папка «ДБВv5 — тест передачи файлов» в Google Drive аккаунта,
+        от имени которого выполняется Apps Script. В неё попадут только три заранее заданных
+        искусственных файла размером 16 КБ, 250 КБ и 1 МБ.
+      </p>
+      <button id="test-drive-save" type="button">Проверить сохранение в Google Drive</button>
+      <pre id="drive-test-results" class="file-results" aria-live="polite">Не проверено</pre>
+      <p class="hint">
+        Для каждого файла проверяется состояние до загрузки, сохранение, чтение из Drive с SHA-256,
+        повтор того же uploadRequestId и итоговое количество файлов. Повторный запуск использует те же
+        ключи и не должен создавать новые копии. Рабочие таблицы и файлы спортсменов не используются.
+      </p>
+    </section>
+
     <footer class="footer">
       Экспериментальная страница. Она не заменяет действующий сайт и не содержит
       данных спортсменов.
