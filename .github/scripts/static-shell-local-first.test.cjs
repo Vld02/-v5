@@ -695,3 +695,32 @@ test('bootstrap retries immediately when the browser comes back online', async (
 
   assert.equal(env.connectionAttempts.length, 2, 'online event should start a new connection attempt immediately');
 });
+test('repeated offline and online events do not create parallel connection attempts', async () => {
+  const env = createBootstrapEnvironment();
+
+  await delay(20);
+  env.connectionAttempts[0].reject(new Error('offline'));
+  await delay(10);
+
+  for (let i = 0; i < 10; i += 1) env.fire('offline');
+  assert.deepEqual(env.timerDelays(), [2000]);
+
+  for (let i = 0; i < 10; i += 1) env.fire('online');
+  assert.deepEqual(env.timerDelays(), [0]);
+
+  env.runTimer(0);
+  await delay(10);
+  assert.equal(env.connectionAttempts.length, 2);
+
+  for (let i = 0; i < 10; i += 1) env.fire('online');
+  assert.deepEqual(env.timerDelays(), [0]);
+
+  env.runTimer(0);
+  await delay(10);
+  assert.equal(env.connectionAttempts.length, 2, 'ongoing handshake must not be duplicated');
+
+  env.connectionAttempts[1].resolve();
+  await delay(10);
+  assert.deepEqual(env.timerDelays(), []);
+});
+
