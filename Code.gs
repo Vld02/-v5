@@ -1667,7 +1667,7 @@ function findNames(inputs, login, password, snils, adminAccessToken = '') {
  */
 function getFullNamesCacheKey_() {
   // Новая схема разбора ФИО несовместима с объектами, сохранёнными старой версией.
-  return `${TechnicalConfig.NAMES_CACHE_KEY}:v2:${TRAINING_CONFIG.athleteNameHeader}`;
+  return `${TechnicalConfig.NAMES_CACHE_KEY}:v3:${TRAINING_CONFIG.athleteNameHeader}`;
 }
 
 /**
@@ -1703,42 +1703,6 @@ function loadFullNames() {
   return values;
 }
 
-/**
- * Считает лучшее совпадение сокращённого ввода с одной записью полного ФИО.
- * Учитывает вариант с пробелами и слитный ввод фамилии с инициалами.
- * @param {string} input Сокращённое ФИО.
- * @param {{original:string,last:string,first:string,middle:string}} full Кандидат из справочника.
- * @param {number} maxErrors Допустимое число ошибок.
- * @returns {{original:string,lastCost:number,totalCost:number}|null}
- */
-function calculateInputMatch_(input, full, maxErrors) {
-  const short = normalizeShortName(input);
-  if (!short) return null;
-
-  const candidates = [short];
-  const rawParts = String(input || '').trim().split(/\s+/).filter(Boolean);
-
-  // Ввод без пробела неоднозначен: например, "ИвановИ". Проверяем возможное
-  // окончание инициалов, используя длину фамилии конкретного кандидата.
-  if (rawParts.length === 1) {
-    const compact = normalize(input);
-    if (compact.length > 1 && full.last) {
-      const minLength = Math.max(1, full.last.length - maxErrors);
-      const maxLength = Math.min(compact.length - 1, full.last.length + maxErrors);
-      for (let splitLength = minLength; splitLength <= maxLength; splitLength++) {
-        candidates.push({
-          last: compact.slice(0, splitLength),
-          tail: compact.slice(splitLength)
-        });
-      }
-    }
-  }
-
-  return candidates
-    .map(candidate => calculateMatch(candidate, full, maxErrors))
-    .filter(Boolean)
-    .sort((a, b) => a.totalCost - b.totalCost)[0] || null;
-}
 
 /**
  * Подбирает лучшие варианты полного ФИО для одного ввода.
@@ -1747,9 +1711,12 @@ function calculateInputMatch_(input, full, maxErrors) {
  * @returns {{selected:string,options:string[]}|null}
  */
 function processInput(input, fullNames) {
+  const short = normalizeShortName(input);
+  if (!short) return null;
+
   const maxErrors = TRAINING_CONFIG.maxNameMatchErrors;
   const matches = fullNames
-    .map(full => calculateInputMatch_(input, full, maxErrors))
+    .map(full => calculateMatch(short, full, maxErrors))
     .filter(Boolean)
     .sort((a, b) => a.totalCost - b.totalCost);
 
@@ -1944,22 +1911,14 @@ function normalize(text) {
  * @param {string} text Полное ФИО.
  */
 function normalizeFullName(text) {
-  // Сначала разделяем исходное ФИО по пробелам, и только потом очищаем
-  // каждую часть. Глобальная normalize() удаляет пробелы целиком и здесь
-  // использоваться не должна.
-  const parts = String(text || '')
-    .trim()
-    .toLowerCase()
-    .replace(/ё/g, 'е')
-    .split(/\s+/)
-    .map(part => part.replace(/[^а-я]/g, ''))
-    .filter(Boolean);
+  const clean = normalize(text);
+  const m = clean.match(/^([а-я]+)([а-я]+)?([а-я]+)?$/) || [];
 
   return {
     original: text,
-    last: parts[0] || '',
-    first: parts[1] || '',
-    middle: parts.slice(2).join('')
+    last: m[1] || '',
+    first: m[2] || '',
+    middle: m[3] || ''
   };
 }
 
@@ -1974,19 +1933,11 @@ function normalizeFullName(text) {
 function normalizeShortName(text) {
   if (!text) return null;
 
-  const parts = String(text)
-    .trim()
-    .toLowerCase()
-    .replace(/ё/g, 'е')
-    .split(/\s+/)
-    .map(part => part.replace(/[^а-я]/g, ''))
-    .filter(Boolean);
+  const clean = normalize(text);
+  const m = clean.match(/^([а-я]+)([а-я]*)$/);
+  if (!m) return null;
 
-  if (!parts.length) return null;
-  return {
-    last: parts[0],
-    tail: parts.slice(1).join('')
-  };
+  return { last: m[1], tail: m[2] };
 }
 
 /**
