@@ -18,7 +18,9 @@ function buildPublicClientConfig_() {
     urls: {
       ipLookup: GENERAL_CLIENT_CONFIG.urls.ipLookup,
       attendanceTable: TRAINING_CONFIG.client.urls.attendanceTable,
-      attendanceForm: TRAINING_CONFIG.client.urls.attendanceForm
+      attendanceForm: TRAINING_CONFIG.client.urls.attendanceForm,
+      // Ссылка уже использовалась старой страницей как действие открытия таблицы тренировок.
+      trainingSheet: TRAINING_CONFIG.spreadsheetUrl
     },
     authFields: {
       login: CONFIG.AUTH.loginHeader,
