@@ -12,6 +12,8 @@
   const appScriptInput = document.getElementById('app-script-url');
   const testValueInput = document.getElementById('bridge-test-value');
   const testButton = document.getElementById('test-connection');
+  const fileTestButton = document.getElementById('test-files');
+  const fileTestResults = document.getElementById('file-test-results');
   const cacheStatus = document.getElementById('cache-status');
   const jsonpResult = document.getElementById('jsonp-result');
   const bridgeResult = document.getElementById('bridge-result');
@@ -191,7 +193,7 @@
     bridgeFrame.removeAttribute('src');
   }
 
-  function callBridge(method, payload) {
+  function callBridge(method, payload, timeoutMs = BRIDGE_TIMEOUT_MS) {
     if (!bridgeSession) {
       return Promise.reject(new Error('Нет активного соединения с Apps Script.'));
     }
@@ -203,7 +205,7 @@
       const timer = window.setTimeout(() => {
         pendingRequests.delete(requestId);
         reject(new Error('Истекло время ожидания ответа на запрос ' + requestId + '.'));
-      }, BRIDGE_TIMEOUT_MS);
+      }, timeoutMs);
 
       pendingRequests.set(requestId, {
         resolve,
@@ -335,6 +337,7 @@
     }
 
     testButton.disabled = true;
+    fileTestButton.disabled = true;
     testButton.textContent = 'Проверяю…';
     for (const element of [jsonpResult, bridgeResult, echoResult, parallelResult, errorResult]) {
       setResult(element, 'Проверка…', 'pending');
@@ -367,7 +370,148 @@
     } finally {
       closeBridge();
       testButton.disabled = false;
+      fileTestButton.disabled = false;
       testButton.textContent = 'Проверить передачу данных';
+    }
+  });
+
+
+  function createSyntheticFile(sizeBytes) {
+    const bytes = new Uint8Array(sizeBytes);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = (i * 31 + 17) & 0xff;
+    }
+
+    const sizeLabel = sizeBytes === 16 * 1024
+      ? '16kb'
+      : sizeBytes === 250 * 1024
+        ? '250kb'
+        : '1mb';
+
+    return new File([bytes], 'dbv5-transport-test-' + sizeLabel + '.bin', {
+      type: 'application/octet-stream',
+      lastModified: 1700000000000
+    });
+  }
+
+  async function getFileSha256(file) {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error('В браузере недоступен расчёт SHA-256.');
+    }
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest))
+      .map(value => value.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  async function fileToBase64(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const chunkSize = 0x8000;
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    return btoa(binary);
+  }
+
+  function appendFileTestLine(text) {
+    fileTestResults.textContent += (fileTestResults.textContent ? '\\n' : '') + text;
+  }
+
+  function validateFileEcho(result, file, expectedSha256) {
+    return Boolean(
+      result &&
+      result.ok === true &&
+      result.fileName === file.name &&
+      result.size === file.size &&
+      result.sha256 === expectedSha256
+    );
+  }
+
+  async function runFileTransferTests(baseUrl) {
+    const sizes = [16 * 1024, 250 * 1024, 1024 * 1024];
+    let passed = 0;
+    let failed = 0;
+
+    await openBridge(baseUrl);
+    fileTestResults.textContent = 'Создаю тестовые файлы…';
+
+    try {
+      for (const size of sizes) {
+        const file = createSyntheticFile(size);
+        const sha256 = await getFileSha256(file);
+        const label = file.name.replace('dbv5-transport-test-', '').replace('.bin', '');
+
+        appendFileTestLine('\\n' + label + ' — ' + file.size.toLocaleString('ru-RU') + ' байт');
+
+        try {
+          const result = await callBridge('inspectForm', { file }, 90000);
+          if (!validateFileEcho(result, file, sha256)) {
+            throw new Error('Размер, имя или SHA-256 не совпали с исходным файлом.');
+          }
+          appendFileTestLine('  File → iframe → HTML form → Blob: OK; SHA-256 совпал.');
+          passed++;
+        } catch (error) {
+          appendFileTestLine('  File → iframe → HTML form → Blob: ОШИБКА — ' +
+            (error && error.message ? error.message : String(error)));
+          failed++;
+        }
+
+        try {
+          const base64 = await fileToBase64(file);
+          const result = await callBridge('inspectBase64', {
+            fileName: file.name,
+            mimeType: file.type,
+            size: file.size,
+            sha256,
+            base64
+          }, 90000);
+          if (!validateFileEcho(result, file, sha256)) {
+            throw new Error('Размер, имя или SHA-256 не совпали с исходным файлом.');
+          }
+          appendFileTestLine('  File → Base64 → Blob: OK; SHA-256 совпал.');
+          passed++;
+        } catch (error) {
+          appendFileTestLine('  File → Base64 → Blob: ОШИБКА — ' +
+            (error && error.message ? error.message : String(error)));
+          failed++;
+        }
+      }
+    } finally {
+      closeBridge();
+    }
+
+    appendFileTestLine('\\nИТОГО: успешно ' + passed + ' из 6; ошибок ' + failed + '.');
+    return { passed, failed };
+  }
+
+
+  fileTestButton.addEventListener('click', async () => {
+    if (testButton.disabled || fileTestButton.disabled) return;
+
+    let baseUrl;
+    try {
+      baseUrl = normalizeAppsScriptUrl(appScriptInput.value);
+      safeWrite(STORAGE.scriptUrl, baseUrl);
+    } catch (error) {
+      fileTestResults.textContent = error.message || String(error);
+      return;
+    }
+
+    testButton.disabled = true;
+    fileTestButton.disabled = true;
+    fileTestButton.textContent = 'Проверяю файлы…';
+    fileTestResults.textContent = 'Подключаюсь к Apps Script…';
+
+    try {
+      await runFileTransferTests(baseUrl);
+    } catch (error) {
+      appendFileTestLine('\\nОбщая ошибка проверки: ' +
+        (error && error.message ? error.message : String(error)));
+    } finally {
+      testButton.disabled = false;
+      fileTestButton.disabled = false;
+      fileTestButton.textContent = 'Проверить передачу файлов';
     }
   });
 
