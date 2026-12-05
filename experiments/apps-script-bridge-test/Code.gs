@@ -75,6 +75,77 @@ function localShellBridgeDelayedEcho(value, delayMs, requestTag) {
   };
 }
 
+
+/**
+ * Получает файл через HTML-форму внутри Apps Script iframe.
+ * Ничего не сохраняет: только возвращает метаданные и SHA-256 содержимого.
+ * Максимальный размер диагностического файла — 1 MiB.
+ */
+function localShellBridgeInspectForm(formObject) {
+  const blob = formObject && formObject.attachmentFile;
+  if (!blob || typeof blob.getBytes !== 'function') {
+    throw new Error('Apps Script не получил Blob из поля attachmentFile.');
+  }
+
+  return inspectBridgeTestBlob_(blob);
+}
+
+/**
+ * Альтернативный маршрут: получает Base64, восстанавливает байты и проверяет файл.
+ * Используется для сравнения с передачей File через HTML-форму.
+ */
+function localShellBridgeInspectBase64(fileName, mimeType, base64, clientSize, clientSha256) {
+  if (typeof fileName !== 'string' || !fileName || fileName.length > 180) {
+    throw new Error('Некорректное имя тестового файла.');
+  }
+  if (typeof mimeType !== 'string' || mimeType.length > 120) {
+    throw new Error('Некорректный MIME-тип тестового файла.');
+  }
+  if (typeof base64 !== 'string' || base64.length > 1500000) {
+    throw new Error('Размер Base64-представления превышает предел теста.');
+  }
+
+  const bytes = Utilities.base64Decode(base64);
+  if (bytes.length > 1024 * 1024) {
+    throw new Error('Тестовый файл превышает ограничение 1 MiB.');
+  }
+  if (Number(clientSize) !== bytes.length) {
+    throw new Error('Размер файла после Base64-декодирования не совпал с исходным.');
+  }
+
+  const blob = Utilities.newBlob(bytes, mimeType || 'application/octet-stream', fileName);
+  const result = inspectBridgeTestBlob_(blob);
+  if (clientSha256 && result.sha256 !== clientSha256) {
+    throw new Error('Контрольная сумма после Base64-декодирования не совпала.');
+  }
+  return result;
+}
+
+/** Проверяет фактическое содержимое Blob без записи в Drive или таблицы. */
+function inspectBridgeTestBlob_(blob) {
+  const bytes = blob.getBytes();
+  if (!bytes || bytes.length === 0) {
+    throw new Error('Сервер получил пустой файл.');
+  }
+  if (bytes.length > 1024 * 1024) {
+    throw new Error('Тестовый файл превышает ограничение 1 MiB.');
+  }
+
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes);
+  const sha256 = digest.map(value =>
+    ('0' + ((value + 256) % 256).toString(16)).slice(-2)
+  ).join('');
+
+  return {
+    ok: true,
+    fileName: blob.getName() || '',
+    mimeType: blob.getContentType() || 'application/octet-stream',
+    size: bytes.length,
+    sha256: sha256,
+    serverTime: new Date().toISOString()
+  };
+}
+
 /** Преднамеренно возвращает серверную ошибку для проверки failure handler. */
 function localShellBridgeFail() {
   throw new Error('Преднамеренная тестовая ошибка Apps Script.');
