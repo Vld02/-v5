@@ -299,8 +299,11 @@
 
   function registerServiceWorker() {
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
-      navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+      return navigator.serviceWorker.register('./sw.js')
+        .then(() => navigator.serviceWorker.ready)
+        .catch(() => null);
     }
+    return Promise.resolve(null);
   }
 
   let bridgeConnectionPromise = null;
@@ -403,8 +406,8 @@
     }
 
     // Регистрируем Service Worker как можно раньше, пока загружается интерфейс.
-    // Это даёт precache время завершить установку до следующего открытия страницы.
-    registerServiceWorker();
+    // Инициализация продолжает выполняться параллельно с precache.
+    const serviceWorkerReady = registerServiceWorker();
 
     // Обновление публичного снимка не блокирует интерфейс и не требуется для офлайн-запуска.
     refreshPublicConfigCache();
@@ -427,6 +430,9 @@
       showConnectionError(error && error.message ? error.message : String(error));
     }
 
+    // К моменту завершения первичной инициализации оболочка уже должна
+    // иметь активный Service Worker и готовый офлайн-кэш, если браузер позволил регистрацию.
+    await serviceWorkerReady;
   }
 
   initialize();
