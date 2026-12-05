@@ -1,6 +1,7 @@
 /**
  * Изолированный тест связи GitHub Pages ↔ Google Apps Script.
- * Не обращается к таблицам, Drive, персональным данным или настройкам основного сайта.
+ * Не обращается к таблицам, данным спортсменов или настройкам основного сайта.
+ * Google Drive используется только после явного вызова теста сохранения и только для трёх фиксированных синтетических файлов.
  */
 
 function doGet(e) {
@@ -143,6 +144,257 @@ function inspectBridgeTestBlob_(blob) {
     size: bytes.length,
     sha256: sha256,
     serverTime: new Date().toISOString()
+  };
+}
+
+
+
+/**
+ * Готовит отдельную папку Google Drive для теста файлов.
+ * Этот метод не обращается к данным приложения и создаёт папку только по явному вызову.
+ */
+function localShellBridgePrepareDriveTest() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    throw new Error('Не удалось получить блокировку подготовки тестовой папки.');
+  }
+
+  try {
+    const folder = getOrCreateLocalShellDriveTestFolder_();
+    return {
+      ok: true,
+      folderName: folder.getName(),
+      folderUrl: folder.getUrl(),
+      serverTime: new Date().toISOString()
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Сохраняет строго один из трёх известных синтетических файлов в тестовую папку.
+ * Форма передаётся единственным аргументом google.script.run.
+ * Повтор с тем же uploadRequestId возвращает прежний файл, не создавая копию.
+ */
+function localShellBridgeSaveDriveForm(formObject) {
+  const blob = formObject && formObject.attachmentFile;
+  if (!blob || typeof blob.getBytes !== 'function') {
+    throw new Error('Apps Script не получил Blob из поля attachmentFile.');
+  }
+
+  const fileName = blob.getName() || '';
+  const requestId = formObject && formObject.uploadRequestId;
+  const spec = getLocalShellDriveTestSpec_(fileName, requestId);
+  const bytes = blob.getBytes();
+
+  validateLocalShellSyntheticBytes_(bytes, spec);
+  const sourceSha256 = getLocalShellSha256_(bytes);
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    throw new Error('Не удалось получить блокировку сохранения тестового файла.');
+  }
+
+  try {
+    const folder = getOrCreateLocalShellDriveTestFolder_();
+    const marker = getLocalShellDriveTestMarker_(requestId);
+    const matches = findLocalShellDriveTestFiles_(folder, marker);
+
+    if (matches.length > 1) {
+      throw new Error('В тестовой папке уже есть несколько файлов с одним uploadRequestId. Автоматически удалять их небезопасно.');
+    }
+
+    if (matches.length === 1) {
+      const existing = verifyLocalShellStoredFile_(matches[0], spec, sourceSha256);
+      return {
+        ok: true,
+        created: false,
+        duplicate: true,
+        fileName: existing.fileName,
+        fileId: existing.fileId,
+        fileUrl: existing.fileUrl,
+        folderUrl: folder.getUrl(),
+        size: existing.size,
+        sha256: existing.sha256,
+        readBackSha256: existing.sha256,
+        fileCount: 1,
+        requestId: requestId,
+        serverTime: new Date().toISOString()
+      };
+    }
+
+    const storedBlob = Utilities.newBlob(
+      bytes,
+      'application/octet-stream',
+      spec.fileName
+    );
+    const file = folder.createFile(storedBlob);
+    file.setDescription(marker);
+
+    const saved = verifyLocalShellStoredFile_(file, spec, sourceSha256);
+    return {
+      ok: true,
+      created: true,
+      duplicate: false,
+      fileName: saved.fileName,
+      fileId: saved.fileId,
+      fileUrl: saved.fileUrl,
+      folderUrl: folder.getUrl(),
+      size: saved.size,
+      sha256: saved.sha256,
+      readBackSha256: saved.sha256,
+      fileCount: 1,
+      requestId: requestId,
+      serverTime: new Date().toISOString()
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Проверяет состояние сохранения по тому же uploadRequestId.
+ * Для готового файла повторно читает байты из Google Drive и проверяет SHA-256.
+ */
+function localShellBridgeGetDriveFileStatus(fileName, requestId) {
+  const spec = getLocalShellDriveTestSpec_(fileName, requestId);
+  const folder = getOrCreateLocalShellDriveTestFolder_();
+  const marker = getLocalShellDriveTestMarker_(requestId);
+  const matches = findLocalShellDriveTestFiles_(folder, marker);
+
+  if (matches.length > 1) {
+    throw new Error('Найдено несколько файлов с одним uploadRequestId.');
+  }
+
+  if (matches.length === 0) {
+    return {
+      ok: true,
+      status: 'not_found',
+      fileName: spec.fileName,
+      requestId: requestId,
+      fileCount: 0,
+      serverTime: new Date().toISOString()
+    };
+  }
+
+  const saved = verifyLocalShellStoredFile_(matches[0], spec, null);
+  return {
+    ok: true,
+    status: 'complete',
+    fileName: saved.fileName,
+    fileId: saved.fileId,
+    fileUrl: saved.fileUrl,
+    folderUrl: folder.getUrl(),
+    size: saved.size,
+    sha256: saved.sha256,
+    readBackSha256: saved.sha256,
+    fileCount: 1,
+    requestId: requestId,
+    serverTime: new Date().toISOString()
+  };
+}
+
+const LOCAL_SHELL_DRIVE_TEST_FOLDER_NAME_ = 'ДБВv5 — тест передачи файлов';
+const LOCAL_SHELL_DRIVE_TEST_FOLDER_PROPERTY_ = 'LOCAL_SHELL_DRIVE_TEST_FOLDER_ID';
+const LOCAL_SHELL_DRIVE_TEST_FILE_SPECS_ = {
+  'dbv5-transport-test-16kb.bin': {
+    size: 16 * 1024,
+    requestId: 'dbv5-drive-test-v1-16kb'
+  },
+  'dbv5-transport-test-250kb.bin': {
+    size: 250 * 1024,
+    requestId: 'dbv5-drive-test-v1-250kb'
+  },
+  'dbv5-transport-test-1mb.bin': {
+    size: 1024 * 1024,
+    requestId: 'dbv5-drive-test-v1-1mb'
+  }
+};
+
+function getOrCreateLocalShellDriveTestFolder_() {
+  const properties = PropertiesService.getScriptProperties();
+  const savedId = properties.getProperty(LOCAL_SHELL_DRIVE_TEST_FOLDER_PROPERTY_);
+
+  if (savedId) {
+    try {
+      return DriveApp.getFolderById(savedId);
+    } catch (error) {
+      // Папка могла быть удалена вручную; в этом случае создаём новую.
+    }
+  }
+
+  const folder = DriveApp.createFolder(LOCAL_SHELL_DRIVE_TEST_FOLDER_NAME_);
+  properties.setProperty(LOCAL_SHELL_DRIVE_TEST_FOLDER_PROPERTY_, folder.getId());
+  return folder;
+}
+
+function getLocalShellDriveTestSpec_(fileName, requestId) {
+  const spec = LOCAL_SHELL_DRIVE_TEST_FILE_SPECS_[fileName];
+  if (!spec || spec.requestId !== requestId) {
+    throw new Error('Разрешены только три предопределённых синтетических файла и их фиксированные uploadRequestId.');
+  }
+  return {
+    fileName: fileName,
+    size: spec.size,
+    requestId: spec.requestId
+  };
+}
+
+function getLocalShellDriveTestMarker_(requestId) {
+  return 'DBV5_LOCAL_SHELL_DRIVE_TEST_V1|' + requestId;
+}
+
+function findLocalShellDriveTestFiles_(folder, marker) {
+  const matches = [];
+  const iterator = folder.getFiles();
+  while (iterator.hasNext()) {
+    const file = iterator.next();
+    if (file.getDescription() === marker) matches.push(file);
+  }
+  return matches;
+}
+
+function validateLocalShellSyntheticBytes_(bytes, spec) {
+  if (!bytes || bytes.length !== spec.size) {
+    throw new Error('Размер файла не совпадает с заданным тестовым размером.');
+  }
+
+  for (let i = 0; i < bytes.length; i++) {
+    const actual = bytes[i] & 0xff;
+    const expected = (i * 31 + 17) & 0xff;
+    if (actual !== expected) {
+      throw new Error('Содержимое не совпадает с искусственным тестовым файлом. Произвольные файлы запрещены.');
+    }
+  }
+}
+
+function getLocalShellSha256_(bytes) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes);
+  return digest.map(value =>
+    ('0' + ((value + 256) % 256).toString(16)).slice(-2)
+  ).join('');
+}
+
+function verifyLocalShellStoredFile_(file, spec, expectedSha256) {
+  if (file.getName() !== spec.fileName) {
+    throw new Error('Имя сохранённого файла не совпадает с тестовым.');
+  }
+
+  const bytes = file.getBlob().getBytes();
+  validateLocalShellSyntheticBytes_(bytes, spec);
+
+  const sha256 = getLocalShellSha256_(bytes);
+  if (expectedSha256 && sha256 !== expectedSha256) {
+    throw new Error('SHA-256 файла после чтения из Google Drive не совпал с исходным.');
+  }
+
+  return {
+    fileName: file.getName(),
+    fileId: file.getId(),
+    fileUrl: file.getUrl(),
+    size: bytes.length,
+    sha256: sha256
   };
 }
 
