@@ -53,6 +53,8 @@
 
 Повторный тест с включённым `Service Worker → Bypass for network` дал тот же результат: JSONP работает, iframe не отвечает. Ошибка загрузки в `sw.js` не является объяснением тайм-аута iframe. Для выяснения причины нужно проверить во вкладке Network запрос Apps Script с параметром `view=localShellBridge`, его конечный URL, статус и заголовки `X-Frame-Options` / `Content-Security-Policy`.
 
+Проверка заголовков 05.12.2026: запрос `?view=localShellBridge` получил `200 OK`; `sec-fetch-dest: iframe`; `X-Frame-Options` отсутствует; в CSP нет `frame-ancestors` (есть только `script-src`). Явного запрета внешнего встраивания в ответе не видно. Тайм-аут нужно исследовать на уровне выполнения `LocalShellBridge.html` и обмена `postMessage`, а не считать доказанным запретом iframe.
+
 ## Проверка локального запуска
 
 1. Открой тестовую страницу при включённом интернете.
