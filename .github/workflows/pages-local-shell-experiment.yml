@@ -37,6 +37,24 @@ jobs:
         run: |
           mkdir -p site/experiments/local-first-shell
           cp -R experiments/local-first-shell/. site/experiments/local-first-shell/
+          cat > site/index.html <<'EOF'
+          <!doctype html>
+          <html lang="ru">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>ДБВv5 — эксперимент локального запуска</title>
+          </head>
+          <body>
+            <main>
+              <h1>ДБВv5 — технический эксперимент</h1>
+              <p><a href="./experiments/local-first-shell/">Открыть проверку локального запуска</a></p>
+            </main>
+          </body>
+          </html>
+          EOF
+          test -f site/index.html
+          test -f site/experiments/local-first-shell/index.html
           touch site/.nojekyll
 
       - name: Upload Pages artifact
