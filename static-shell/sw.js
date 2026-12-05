@@ -1,7 +1,8 @@
-const CACHE_NAME = 'dbv5-static-shell-v6';
+const CACHE_NAME = 'dbv5-static-shell-v7';
 const SHELL_URLS = [
   './',
   './index.html',
+  './client-config.js',
   './bootstrap.js',
   './bridge-client.js',
   './app.js',

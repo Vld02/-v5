@@ -1,12 +1,13 @@
 (() => {
   'use strict';
 
+  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyePbAF-70-BUer5OepEgclPHfAS2MCrpgt4o7o0pY8JsM86SYEzI23X0UzH_tTQ8w/exec';
+  const PUBLIC_CONFIG_STORAGE_KEY = 'dbv5StaticShellPublicConfigV1';
   const STORAGE = {
     savedLogin: 'savedLogin',
     savedDate: 'savedDate',
     savedSnils: 'savedSnils'
   };
-  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyePbAF-70-BUer5OepEgclPHfAS2MCrpgt4o7o0pY8JsM86SYEzI23X0UzH_tTQ8w/exec';
 
   const dom = {
     login: document.getElementById('login'),
@@ -23,73 +24,38 @@
     try { localStorage.setItem(key, value); } catch (_) { /* Локальное хранилище может быть недоступно. */ }
   }
 
-  function restoreAndPersistEarlyInputs() {
-    const values = [
-      [dom.login, STORAGE.savedLogin],
-      [dom.password, STORAGE.savedDate],
-      [dom.snils, STORAGE.savedSnils]
-    ];
-
-    for (const [input, key] of values) {
-      if (!input) continue;
-      if (!input.value) input.value = safeRead(key);
-      input.addEventListener('input', () => safeWrite(key, input.value));
-    }
+  function isValidPublicConfig(config) {
+    return Boolean(config &&
+      config.version === 1 &&
+      config.app && typeof config.app === 'object' &&
+      config.client && typeof config.client === 'object' &&
+      config.client.storageKeys &&
+      config.client.timings &&
+      config.client.urls &&
+      config.client.documentSections);
   }
 
-  function requestPublicConfig(baseUrl) {
-    return new Promise((resolve, reject) => {
-      const callbackName = '__DBV5_PUBLIC_CONFIG_' +
-        Date.now().toString(36) + '_' +
-        Math.random().toString(36).slice(2, 10);
-      const endpoint = new URL(baseUrl);
-      const script = document.createElement('script');
-      let finished = false;
-      let timer = 0;
+  function readStartupConfig() {
+    const fallback = window.DBV5_STATIC_CONFIG;
+    const cachedText = safeRead(PUBLIC_CONFIG_STORAGE_KEY);
 
-      function finish(error, result) {
-        if (finished) return;
-        finished = true;
-        window.clearTimeout(timer);
-        script.remove();
-        try { delete window[callbackName]; }
-        catch (_) { window[callbackName] = undefined; }
-        if (error) reject(error);
-        else resolve(result);
-      }
-
-      window[callbackName] = result => finish(null, result);
-      endpoint.searchParams.set('view', 'publicConfig');
-      endpoint.searchParams.set('callback', 'window.' + callbackName);
-
-      script.async = true;
-      script.src = endpoint.toString();
-      script.onerror = () => finish(new Error('Не удалось загрузить ответ Apps Script.'));
-      script.onload = () => {
-        if (!finished) finish(new Error('Сервер не вернул публичную конфигурацию.'));
-      };
-
-      timer = window.setTimeout(
-        () => finish(new Error('Истекло время ожидания публичной конфигурации.')),
-        15000
-      );
-      document.head.appendChild(script);
-    });
-  }
-
-  function applyPublicConfig(response) {
-    if (!response || response.ok !== true || !response.config ||
-        response.config.version !== 1 || !response.config.app || !response.config.client) {
-      throw new Error(response && response.error
-        ? response.error
-        : 'Получен ответ с неподдерживаемым форматом настроек.');
+    if (cachedText) {
+      try {
+        const cached = JSON.parse(cachedText);
+        if (isValidPublicConfig(cached)) return cached;
+      } catch (_) {}
     }
 
-    const app = response.config.app;
-    const client = response.config.client;
+    if (isValidPublicConfig(fallback)) return fallback;
+    throw new Error('Не найдена локальная конфигурация интерфейса ДБВv5.');
+  }
+
+  function applyPublicConfigToDocument(config) {
+    const app = config.app;
+    const client = config.client;
+
     window.APP_PUBLIC_CONFIG = app;
     window.CLIENT_CONFIG = client;
-
     document.title = app.title || 'ДБВv5';
 
     const themeMeta = document.getElementById('appThemeColor');
@@ -152,93 +118,206 @@
     }
   }
 
-  let bridgeClientPromise = null;
-  let applicationScriptPromise = null;
-  let applicationScriptLoaded = false;
-  let connectionAttemptInProgress = false;
+  function restoreAndPersistEarlyInputs() {
+    const values = [
+      [dom.login, STORAGE.savedLogin],
+      [dom.password, STORAGE.savedDate],
+      [dom.snils, STORAGE.savedSnils]
+    ];
+
+    for (const [input, key] of values) {
+      if (!input) continue;
+      if (!input.value) input.value = safeRead(key);
+      input.addEventListener('input', () => safeWrite(key, input.value));
+    }
+  }
+
+  function requestPublicConfig(baseUrl) {
+    return new Promise((resolve, reject) => {
+      const callbackName = '__DBV5_PUBLIC_CONFIG_' +
+        Date.now().toString(36) + '_' +
+        Math.random().toString(36).slice(2, 10);
+      let endpoint;
+
+      try {
+        endpoint = new URL(baseUrl);
+      } catch (error) {
+        reject(error);
+        return;
+      }
+
+      const script = document.createElement('script');
+      let finished = false;
+      let timer = 0;
+
+      function finish(error, result) {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timer);
+        script.remove();
+        try { delete window[callbackName]; }
+        catch (_) { window[callbackName] = undefined; }
+        if (error) reject(error);
+        else resolve(result);
+      }
+
+      window[callbackName] = result => finish(null, result);
+      endpoint.searchParams.set('view', 'publicConfig');
+      endpoint.searchParams.set('callback', 'window.' + callbackName);
+
+      script.async = true;
+      script.src = endpoint.toString();
+      script.onerror = () => finish(new Error('Не удалось загрузить публичную конфигурацию Apps Script.'));
+      script.onload = () => {
+        if (!finished) finish(new Error('Сервер не вернул публичную конфигурацию.'));
+      };
+
+      timer = window.setTimeout(
+        () => finish(new Error('Истекло время ожидания публичной конфигурации.')),
+        12000
+      );
+      document.head.appendChild(script);
+    });
+  }
+
+  async function refreshPublicConfigCache() {
+    try {
+      const response = await requestPublicConfig(APPS_SCRIPT_URL);
+      if (!response || response.ok !== true || !isValidPublicConfig(response.config)) return;
+      safeWrite(PUBLIC_CONFIG_STORAGE_KEY, JSON.stringify(response.config));
+    } catch (_) {
+      // При отсутствии сети продолжает использоваться локальный снимок конфигурации.
+    }
+  }
+
+  function loadScript(src, errorMessage) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        script.remove();
+        reject(new Error(errorMessage));
+      };
+      document.body.appendChild(script);
+    });
+  }
 
   function loadBridgeClient() {
     if (window.DBV5Bridge) return Promise.resolve();
-    if (bridgeClientPromise) return bridgeClientPromise;
-
-    bridgeClientPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = './bridge-client.js';
-      script.async = true;
-      script.onload = () => {
-        if (window.DBV5Bridge) resolve();
-        else reject(new Error('Клиентский адаптер iframe bridge не инициализировался.'));
-      };
-      script.onerror = () => {
-        bridgeClientPromise = null;
-        reject(new Error('Не удалось загрузить клиентский адаптер iframe bridge.'));
-      };
-      document.body.appendChild(script);
-    });
-
-    return bridgeClientPromise;
+    return loadScript('./bridge-client.js', 'Не удалось загрузить клиентский адаптер серверного моста.');
   }
 
   function loadApplicationScript() {
-    if (applicationScriptLoaded) return Promise.resolve();
-    if (applicationScriptPromise) return applicationScriptPromise;
+    return loadScript('./app.js', 'Не удалось загрузить клиентский код приложения.');
+  }
 
-    applicationScriptPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = './app.js';
-      script.async = true;
-      script.onload = () => {
-        applicationScriptLoaded = true;
-        resolve();
-      };
-      script.onerror = () => {
-        applicationScriptPromise = null;
-        script.remove();
-        reject(new Error('Настройки и серверный мост подключены, но клиентский код не удалось загрузить.'));
-      };
-      document.body.appendChild(script);
+  function installUnavailableGoogleScriptRun() {
+    window.google = window.google || {};
+    window.google.script = window.google.script || {};
+
+    const createRunner = handlers => new Proxy(Object.create(null), {
+      get(_target, property) {
+        if (property === 'withSuccessHandler') {
+          return callback => createRunner({ ...handlers, successHandler: callback });
+        }
+        if (property === 'withFailureHandler') {
+          return callback => createRunner({ ...handlers, failureHandler: callback });
+        }
+        if (property === 'withUserObject') {
+          return userObject => createRunner({ ...handlers, userObject });
+        }
+        if (property === 'then' || property === 'catch' || property === 'finally') return undefined;
+        if (typeof property !== 'string') return undefined;
+
+        return () => window.setTimeout(() => {
+          if (typeof handlers.failureHandler === 'function') {
+            handlers.failureHandler(
+              new Error('Серверный мост недоступен. Локальный интерфейс продолжает работать.'),
+              handlers.userObject
+            );
+          }
+        }, 0);
+      }
     });
 
-    return applicationScriptPromise;
+    try {
+      Object.defineProperty(window.google.script, 'run', {
+        configurable: true,
+        enumerable: true,
+        get: () => createRunner({})
+      });
+    } catch (_) {}
   }
 
   function showConnectionError(message) {
     if (!dom.toastContainer) return;
+    if (document.getElementById('staticShellConnectionError')) return;
+
     const toast = document.createElement('div');
+    toast.id = 'staticShellConnectionError';
     toast.className = 'toast error';
     toast.setAttribute('role', 'alert');
-    toast.textContent = 'Не удалось подключиться к серверу приложения: ' + message +
-      ' Обновите страницу, чтобы повторить подключение.';
-    dom.toastContainer.replaceChildren(toast);
+    toast.textContent = 'Нет связи с Google Apps Script. Локальные элементы интерфейса доступны, но операции с данными требуют подключения. ' +
+      (message ? String(message) + ' ' : '') +
+      'Обновите страницу, чтобы повторить подключение.';
+    dom.toastContainer.appendChild(toast);
   }
 
-  async function connectToAppsScript() {
-    if (connectionAttemptInProgress) return;
-    connectionAttemptInProgress = true;
-    let configLoaded = false;
+  function removeConnectionError() {
+    const toast = document.getElementById('staticShellConnectionError');
+    if (toast) toast.remove();
+  }
 
-    try {
-      const response = await requestPublicConfig(APPS_SCRIPT_URL);
-      applyPublicConfig(response);
-      configLoaded = true;
-
-      await loadBridgeClient();
-      await window.DBV5Bridge.connect(APPS_SCRIPT_URL);
-      await loadApplicationScript();
-    } catch (error) {
-      const message = error && error.message ? error.message : String(error);
-      showConnectionError(configLoaded
-        ? 'Настройки получены, но серверный мост не подключён. ' + message
-        : message);
-    } finally {
-      connectionAttemptInProgress = false;
+  function registerServiceWorker() {
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      navigator.serviceWorker.register('./sw.js').catch(() => undefined);
     }
   }
 
-  restoreAndPersistEarlyInputs();
-  connectToAppsScript();
+  async function initialize() {
+    restoreAndPersistEarlyInputs();
 
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+    let initialConfig;
+    try {
+      initialConfig = readStartupConfig();
+      applyPublicConfigToDocument(initialConfig);
+    } catch (error) {
+      showConnectionError(error.message);
+      return;
+    }
+
+    // Обновление публичного снимка не блокирует интерфейс и не требуется для офлайн-запуска.
+    refreshPublicConfigCache();
+
+    let connectionPromise = null;
+    try {
+      await loadBridgeClient();
+      connectionPromise = window.DBV5Bridge.connect(APPS_SCRIPT_URL);
+      connectionPromise.then(() => {
+        removeConnectionError();
+        window.dispatchEvent(new CustomEvent('dbv5:bridge-connected'));
+      }).catch(error => {
+        showConnectionError(error && error.message ? error.message : String(error));
+      });
+    } catch (error) {
+      installUnavailableGoogleScriptRun();
+      showConnectionError(error && error.message ? error.message : String(error));
+    }
+
+    try {
+      // Важно: app.js запускается независимо от результата подключения к Google.
+      // Все локальные обработчики регистрируются сразу; обращения к серверу
+      // ставятся в очередь bridge, пока выполняется handshake.
+      await loadApplicationScript();
+    } catch (error) {
+      showConnectionError(error && error.message ? error.message : String(error));
+    }
+
+    registerServiceWorker();
+    if (connectionPromise) await connectionPromise.catch(() => undefined);
   }
+
+  initialize();
 })();

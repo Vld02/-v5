@@ -217,6 +217,7 @@
       window.clearTimeout(state.handshakeTimer);
       state.resolveReady();
       dispatchQueue();
+      window.dispatchEvent(new CustomEvent('dbv5:bridge-connected'));
       return;
     }
 
@@ -323,10 +324,12 @@
         connection = null;
         window.removeEventListener('message', state.onMessage);
         if (state.frame && state.frame.isConnected) state.frame.remove();
-        state.rejectReady(createError(
+        const error = createError(
           'Не удалось установить iframe bridge за 20 секунд. Проверьте, что в тестовом Apps Script добавлен LocalShellBridge.html и опубликована новая версия.',
           'TimeoutError'
-        ));
+        );
+        state.rejectReady(error);
+        failAllPending('iframe bridge не установил соединение за 20 секунд');
       }, 20000);
 
       frame.addEventListener('error', () => {
@@ -349,8 +352,8 @@
       failAsync(createError('Метод не разрешён в клиентском bridge: ' + method, 'TypeError'));
       return;
     }
-    if (!connection || !connection.ready) {
-      failAsync(createError('Failed to fetch: соединение с Apps Script не готово.', 'NetworkError'));
+    if (!connection) {
+      failAsync(createError('Failed to fetch: подключение к Apps Script не запущено или завершено.', 'NetworkError'));
       return;
     }
     if (pending.size >= MAX_QUEUED_CALLS) {

@@ -6,6 +6,7 @@ on:
       - feature/local-first-shell-integration
     paths:
       - 'static-shell/index.html'
+      - 'static-shell/client-config.js'
       - 'static-shell/bootstrap.js'
       - 'static-shell/bridge-client.js'
       - 'static-shell/app.js'
@@ -49,6 +50,13 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
 
+      - name: Check static JavaScript syntax
+        run: |
+          node --check integration-source/static-shell/client-config.js
+          node --check integration-source/static-shell/bootstrap.js
+          node --check integration-source/static-shell/bridge-client.js
+          node --check integration-source/static-shell/app.js
+
       - name: Prepare preview site
         run: |
           mkdir -p site/static-shell site/experiments/local-first-shell
@@ -75,6 +83,7 @@ jobs:
           EOF
           test -f site/index.html
           test -f site/static-shell/index.html
+          test -f site/static-shell/client-config.js
           test -f site/static-shell/bootstrap.js
           test -f site/static-shell/bridge-client.js
           test -f site/static-shell/app.js
