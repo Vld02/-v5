@@ -6,14 +6,24 @@
     scriptUrl: 'dbv5LocalShellExperimentScriptUrlV1'
   };
   const CHANNEL = 'DBV5_LOCAL_SHELL_BRIDGE';
+  const BRIDGE_TIMEOUT_MS = 15000;
 
   const fioInput = document.getElementById('fio');
   const appScriptInput = document.getElementById('app-script-url');
+  const testValueInput = document.getElementById('bridge-test-value');
   const testButton = document.getElementById('test-connection');
   const cacheStatus = document.getElementById('cache-status');
   const jsonpResult = document.getElementById('jsonp-result');
   const bridgeResult = document.getElementById('bridge-result');
+  const echoResult = document.getElementById('echo-result');
+  const parallelResult = document.getElementById('parallel-result');
+  const errorResult = document.getElementById('error-result');
   const bridgeFrame = document.getElementById('apps-script-bridge');
+
+  let requestCounter = 0;
+  let bridgeSession = null;
+  let bridgeReadyWaiter = null;
+  const pendingRequests = new Map();
 
   function safeRead(key) {
     try { return localStorage.getItem(key) || ''; } catch (_) { return ''; }
@@ -39,16 +49,25 @@
 
     if (url.protocol !== 'https:' ||
         url.hostname !== 'script.google.com' ||
-        !/^\/macros\/s\/[^/]+\/exec\/?$/.test(url.pathname)) {
+        !/^\\/macros\\/s\\/[^/]+\\/exec\\/?$/.test(url.pathname)) {
       throw new Error('Ожидается HTTPS-ссылка вида https://script.google.com/macros/s/…/exec');
     }
 
-    return url.origin + url.pathname.replace(/\/$/, '');
+    return url.origin + url.pathname.replace(/\\/$/, '');
   }
 
   function setResult(element, text, state) {
     element.textContent = text;
     element.dataset.state = state || 'neutral';
+  }
+
+  function isGoogleAppsScriptOrigin(origin) {
+    try {
+      const host = new URL(origin).hostname;
+      return host === 'script.google.com' || host.endsWith('.googleusercontent.com');
+    } catch (_) {
+      return false;
+    }
   }
 
   function testJsonp(baseUrl) {
@@ -91,78 +110,190 @@
     });
   }
 
-  function isGoogleAppsScriptOrigin(origin) {
-    try {
-      const host = new URL(origin).hostname;
-      return host === 'script.google.com' || host.endsWith('.googleusercontent.com');
-    } catch (_) {
-      return false;
+  function onBridgeMessage(event) {
+    const message = event.data;
+    if (!message || message.channel !== CHANNEL) return;
+
+    if (message.type === 'ready') {
+      if (!isGoogleAppsScriptOrigin(event.origin) || !event.source) return;
+
+      bridgeSession = {
+        source: event.source,
+        origin: event.origin
+      };
+
+      if (bridgeReadyWaiter) {
+        clearTimeout(bridgeReadyWaiter.timer);
+        const resolve = bridgeReadyWaiter.resolve;
+        bridgeReadyWaiter = null;
+        resolve();
+      }
+      return;
+    }
+
+    if (message.type !== 'result' && message.type !== 'error') return;
+
+    const pending = pendingRequests.get(message.requestId);
+    if (!pending) return;
+    if (event.source !== pending.source || event.origin !== pending.origin) return;
+
+    clearTimeout(pending.timer);
+    pendingRequests.delete(message.requestId);
+
+    if (message.type === 'result') {
+      pending.resolve(message.result);
+    } else {
+      pending.reject(new Error(message.error || 'Apps Script вернул ошибку.'));
     }
   }
 
-  function testIframeBridge(baseUrl) {
+  window.addEventListener('message', onBridgeMessage);
+
+  function openBridge(baseUrl) {
     return new Promise((resolve, reject) => {
-      const requestId = 'ping-' + Date.now().toString(36);
-      let bridgeOrigin = '';
-      let bridgeWindow = null;
-      let finished = false;
-      let timer = 0;
-
-      function cleanup() {
-        clearTimeout(timer);
-        window.removeEventListener('message', onMessage);
-        bridgeFrame.removeAttribute('src');
-        bridgeWindow = null;
-        bridgeOrigin = '';
+      if (bridgeReadyWaiter) {
+        reject(new Error('Предыдущая установка связи ещё выполняется.'));
+        return;
       }
 
-      function finish(error, result) {
-        if (finished) return;
-        finished = true;
-        cleanup();
-        if (error) reject(error);
-        else resolve(result);
-      }
+      bridgeSession = null;
+      const timer = window.setTimeout(() => {
+        bridgeReadyWaiter = null;
+        reject(new Error('Apps Script не сообщил о готовности iframe за 15 секунд.'));
+      }, BRIDGE_TIMEOUT_MS);
 
-      function onMessage(event) {
-        const message = event.data;
-        if (!message || message.channel !== CHANNEL) return;
-
-        // Сообщение ready может прийти не от внешнего iframe, а от вложенного
-        // sandbox-окна, в котором Google исполняет HTML Service.
-        if (message.type === 'ready') {
-          if (!isGoogleAppsScriptOrigin(event.origin) || !event.source) return;
-
-          bridgeOrigin = event.origin;
-          bridgeWindow = event.source;
-          bridgeWindow.postMessage({
-            channel: CHANNEL,
-            type: 'ping',
-            requestId: requestId
-          }, bridgeOrigin);
-          return;
-        }
-
-        if (!bridgeWindow || event.source !== bridgeWindow) return;
-        if (event.origin !== bridgeOrigin || message.requestId !== requestId) return;
-
-        if (message.type === 'result') {
-          finish(null, message.result);
-        } else if (message.type === 'error') {
-          finish(new Error(message.error || 'Apps Script вернул ошибку.'));
-        }
-      }
-
-      window.addEventListener('message', onMessage);
-      timer = window.setTimeout(
-        () => finish(new Error('Вложенная страница Apps Script не отправила ответ за 15 секунд.')),
-        15000
-      );
+      bridgeReadyWaiter = {
+        timer,
+        resolve: resolve,
+        reject: reject
+      };
 
       const endpoint = new URL(baseUrl);
       endpoint.searchParams.set('view', 'localShellBridge');
       bridgeFrame.src = endpoint.toString();
     });
+  }
+
+  function closeBridge() {
+    if (bridgeReadyWaiter) {
+      clearTimeout(bridgeReadyWaiter.timer);
+      bridgeReadyWaiter.reject(new Error('Соединение закрыто.'));
+      bridgeReadyWaiter = null;
+    }
+
+    for (const [requestId, pending] of pendingRequests) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error('Соединение закрыто до получения ответа.'));
+      pendingRequests.delete(requestId);
+    }
+
+    bridgeSession = null;
+    bridgeFrame.removeAttribute('src');
+  }
+
+  function callBridge(method, payload) {
+    if (!bridgeSession) {
+      return Promise.reject(new Error('Нет активного соединения с Apps Script.'));
+    }
+
+    const requestId = 'req-' + Date.now().toString(36) + '-' + (++requestCounter);
+    const session = bridgeSession;
+
+    return new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        pendingRequests.delete(requestId);
+        reject(new Error('Истекло время ожидания ответа на запрос ' + requestId + '.'));
+      }, BRIDGE_TIMEOUT_MS);
+
+      pendingRequests.set(requestId, {
+        resolve,
+        reject,
+        timer,
+        source: session.source,
+        origin: session.origin
+      });
+
+      try {
+        session.source.postMessage({
+          channel: CHANNEL,
+          type: 'call',
+          method,
+          requestId,
+          payload: payload || {}
+        }, session.origin);
+      } catch (error) {
+        clearTimeout(timer);
+        pendingRequests.delete(requestId);
+        reject(error);
+      }
+    });
+  }
+
+  async function runBridgeTests(baseUrl) {
+    await openBridge(baseUrl);
+
+    const ping = await callBridge('ping');
+    if (!ping || !ping.ok || !ping.serverTime) {
+      throw new Error('Ответ ping не соответствует ожидаемому формату.');
+    }
+    setResult(bridgeResult, 'Сервер ответил: ' + ping.serverTime, 'success');
+
+    const value = testValueInput.value;
+    if (!value.trim()) {
+      setResult(echoResult, 'Введи тестовую строку.', 'warning');
+    } else {
+      const echo = await callBridge('echo', { value });
+      if (!echo || !echo.ok || echo.receivedValue !== value) {
+        throw new Error('Полученная строка не совпала с отправленной.');
+      }
+      setResult(
+        echoResult,
+        'Строка совпала. Длина: ' + echo.length + ' символов. Сервер: ' + echo.serverTime,
+        'success'
+      );
+    }
+
+    const jobs = [
+      { name: 'A', value: 'Параллельный запрос A', delayMs: 900 },
+      { name: 'B', value: 'Параллельный запрос B', delayMs: 120 },
+      { name: 'C', value: 'Параллельный запрос C', delayMs: 450 }
+    ];
+    const completionOrder = [];
+
+    const parallelResponses = await Promise.all(jobs.map(async job => {
+      const result = await callBridge('delayedEcho', {
+        value: job.value,
+        delayMs: job.delayMs
+      });
+
+      if (!result || !result.ok || result.receivedValue !== job.value) {
+        throw new Error('Ответ параллельного запроса ' + job.name + ' не совпал с отправленным.');
+      }
+
+      completionOrder.push(job.name);
+      return result;
+    }));
+
+    setResult(
+      parallelResult,
+      'Получены все 3 ответа. Порядок прихода: ' + completionOrder.join(' → ') +
+      '. Все ответы сопоставлены со своими запросами.',
+      'success'
+    );
+
+    try {
+      await callBridge('fail');
+      setResult(errorResult, 'Сервер не вернул ожидаемую тестовую ошибку.', 'error');
+    } catch (error) {
+      const message = error && error.message ? error.message : String(error);
+      if (message.includes('ожидаемую тестовую ошибку')) {
+        setResult(errorResult, message, 'error');
+      } else {
+        setResult(errorResult, 'Ошибка корректно получена через failure handler: ' + message, 'success');
+      }
+    }
+
+    return parallelResponses.length;
   }
 
   testButton.addEventListener('click', async () => {
@@ -178,28 +309,36 @@
 
     testButton.disabled = true;
     testButton.textContent = 'Проверяю…';
-    setResult(jsonpResult, 'Проверка…', 'pending');
-    setResult(bridgeResult, 'Проверка…', 'pending');
+    for (const element of [jsonpResult, bridgeResult, echoResult, parallelResult, errorResult]) {
+      setResult(element, 'Проверка…', 'pending');
+    }
 
-    const tests = [
-      ['JSONP', jsonpResult, testJsonp],
-      ['Iframe + postMessage', bridgeResult, testIframeBridge]
-    ];
+    try {
+      const jsonp = await testJsonp(baseUrl);
+      if (!jsonp || !jsonp.ok) throw new Error('JSONP вернул неожиданный ответ.');
+      setResult(jsonpResult, 'Сервер ответил: ' + jsonp.serverTime, 'success');
+    } catch (error) {
+      setResult(jsonpResult, error.message || String(error), 'error');
+    }
 
-    await Promise.all(tests.map(async ([name, element, test]) => {
-      try {
-        const result = await test(baseUrl);
-        const detail = result && result.serverTime
-          ? 'Сервер ответил: ' + result.serverTime
-          : 'Получен ответ от Apps Script';
-        setResult(element, detail, result && result.ok ? 'success' : 'warning');
-      } catch (error) {
-        setResult(element, error.message || String(error), 'error');
+    try {
+      await runBridgeTests(baseUrl);
+    } catch (error) {
+      const message = error && error.message ? error.message : String(error);
+      if (bridgeResult.dataset.state === 'pending') {
+        setResult(bridgeResult, message, 'error');
+      } else if (echoResult.dataset.state === 'pending') {
+        setResult(echoResult, message, 'error');
+      } else if (parallelResult.dataset.state === 'pending') {
+        setResult(parallelResult, message, 'error');
+      } else if (errorResult.dataset.state === 'pending') {
+        setResult(errorResult, message, 'error');
       }
-    }));
-
-    testButton.disabled = false;
-    testButton.textContent = 'Проверить два способа связи';
+    } finally {
+      closeBridge();
+      testButton.disabled = false;
+      testButton.textContent = 'Проверить передачу данных';
+    }
   });
 
   async function registerLocalShell() {
