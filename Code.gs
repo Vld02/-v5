@@ -2977,16 +2977,20 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
  * @param {string} password Дата рождения.
  * @param {string} snils СНИЛС, если он указан в карточке.
  * @param {string} columnName Заголовок редактируемого столбца.
+ * @param {string} [adminAccessToken] Подписанный сервером административный пропуск.
  * @returns {string[]}
  */
 
-function getFieldSuggestions(login, password, snils, columnName) {
+function getFieldSuggestions(login, password, snils, columnName, adminAccessToken = '') {
   if (!findAuthenticatedResultRowForAccess_(login, password, snils)) {
     throw new Error('Для загрузки подсказок необходимо выполнить вход.');
   }
 
   const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'SUGGEST_TEXT') return [];
+  if (fieldConfig.editable === 'admin' && !verifyAdminAccessToken_(adminAccessToken)) {
+    throw new Error('Нет административного права для получения подсказок этого поля.');
+  }
 
   const suggestions = fieldConfig.suggestions;
   if (!suggestions || typeof suggestions !== 'object') return [];
