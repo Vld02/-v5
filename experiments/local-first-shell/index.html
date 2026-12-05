@@ -48,15 +48,22 @@
              inputmode="url" autocomplete="off"
              placeholder="https://script.google.com/macros/s/…/exec">
 
-      <button id="test-connection" type="button">Проверить два способа связи</button>
+      <label for="bridge-test-value">Тестовая строка для отправки на сервер</label>
+      <textarea id="bridge-test-value" rows="3" maxlength="1000">Проверка передачи данных из GitHub Pages</textarea>
+      <p class="hint">Эта строка будет отправлена в отдельный тестовый Apps Script и возвращена обратно. Не вводи ФИО или другие персональные данные.</p>
+
+      <button id="test-connection" type="button">Проверить передачу данных</button>
 
       <div class="results" aria-live="polite">
-        <p><strong>JSONP:</strong> <span id="jsonp-result">Не проверено</span></p>
-        <p><strong>Iframe + postMessage:</strong> <span id="bridge-result">Не проверено</span></p>
+        <p><strong>JSONP ping:</strong> <span id="jsonp-result">Не проверено</span></p>
+        <p><strong>Iframe ping:</strong> <span id="bridge-result">Не проверено</span></p>
+        <p><strong>Передача строки:</strong> <span id="echo-result">Не проверено</span></p>
+        <p><strong>Параллельные запросы:</strong> <span id="parallel-result">Не проверено</span></p>
+        <p><strong>Обработка ошибки:</strong> <span id="error-result">Не проверено</span></p>
       </div>
       <p class="hint">
-        Проверка отправляет только технический запрос ping. Поле ФИО не передаётся.
-        Используй отдельное тестовое развёртывание, а не изменяй рабочее.
+        Проверка использует только отдельное тестовое развёртывание. Она не читает и не изменяет таблицы, файлы или данные спортсменов.
+        Поле ФИО выше не передаётся серверу.
       </p>
     </section>
 
