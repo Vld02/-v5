@@ -4,8 +4,14 @@
  */
 function getClientConfigScript() {
   const responsiveConfig = getResponsiveClientConfig_();
+  const storageRetention = Object.assign({}, GENERAL_CLIENT_CONFIG.storageRetention);
+  if (!Number.isInteger(storageRetention.documentAthleteDirectoryMonths) ||
+      storageRetention.documentAthleteDirectoryMonths < 1) {
+    throw new Error('Срок хранения справочника спортсменов должен быть целым числом календарных месяцев не меньше 1.');
+  }
   const clientConfig = {
     storageKeys: Object.assign({}, GENERAL_CLIENT_CONFIG.storageKeys, TechnicalConfig.storageKeys),
+    storageRetention,
     timings: Object.assign({}, GENERAL_CLIENT_CONFIG.timings, TRAINING_CONFIG.client.timings, DOCUMENTS_CONFIG.client.timings),
     urls: Object.assign({}, GENERAL_CLIENT_CONFIG.urls, TRAINING_CONFIG.client.urls, {
       trainingSheet: TRAINING_CONFIG.spreadsheetUrl
@@ -145,7 +151,108 @@ function getLogSheet() {
     }
   }
 
+  try {
+    normalizeExistingLogSingleValueColumns_(sheet);
+  } catch (error) {
+    // Ошибка разовой очистки не должна останавливать запись нового события.
+    Logger.log('Не удалось нормализовать однократные поля журнала: ' + error.message);
+  }
+
   return sheet;
+}
+
+/** Индексы столбцов, которые должны содержать только одно значение на строку. */
+function getLogSingleValueColumnIndexes_() {
+  return LOG_CONFIG.SINGLE_VALUE_COLUMNS
+    .map(name => LOG_COLUMNS.indexOf(name))
+    .filter(index => index >= 0);
+}
+
+/** Убирает переносы внутри постоянного значения, не теряя непустые части. */
+function normalizeLogSingleValue_(value) {
+  return String(value ?? '')
+    .split(/\r?\n|\r/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** Для исторических записей администратора берётся первое непустое значение. */
+function normalizeLogFirstSingleValue_(value) {
+  return String(value ?? '')
+    .split(/\r?\n|\r/)
+    .map(line => line.trim())
+    .find(Boolean) || '';
+}
+
+/**
+ * Однократно очищает исторические постоянные поля журнала.
+ * Каждая однократная колонка обрабатывается отдельно, чтобы не переписывать
+ * соседние событийные ячейки и не сбрасывать их форматирование.
+ * Для администратора сохраняется первое непустое значение.
+ */
+function normalizeExistingLogSingleValueColumns_(sheet) {
+  const marker = 'LOG_SINGLE_VALUE_COLUMNS_NORMALIZED_V2_' + sheet.getSheetId();
+  const properties = PropertiesService.getScriptProperties();
+  if (properties.getProperty(marker) === '1') return;
+
+  const indexes = getLogSingleValueColumnIndexes_();
+  const lastRow = sheet.getLastRow();
+  if (!indexes.length || lastRow < 1) {
+    properties.setProperty(marker, '1');
+    return;
+  }
+
+  if (lastRow >= 2) {
+    indexes.forEach(columnIndex => {
+      const range = sheet.getRange(2, columnIndex + 1, lastRow - 1, 1);
+      const values = range.getValues();
+      let changed = false;
+
+      for (let row = 0; row < values.length; row++) {
+        const original = String(values[row][0] ?? '');
+        const normalized = LOG_COLUMNS[columnIndex] === 'Администратор'
+          ? normalizeLogFirstSingleValue_(original)
+          : normalizeLogSingleValue_(original);
+        if (original !== normalized) {
+          values[row][0] = normalized;
+          changed = true;
+        }
+      }
+
+      if (changed) range.setValues(values);
+    });
+  }
+
+  indexes.forEach(columnIndex => {
+    sheet.getRange(1, columnIndex + 1, lastRow, 1).setWrap(false);
+  });
+  properties.setProperty(marker, '1');
+}
+
+/** Настраивает однострочные поля без переноса, а событийные — с переносом. */
+function setLogRowWrapping_(range) {
+  range.setWrap(true);
+  getLogSingleValueColumnIndexes_().forEach(columnIndex => {
+    range.getCell(1, columnIndex + 1).setWrap(false);
+  });
+}
+
+/** Заполняет однократное поле только если оно ещё пустое. */
+function setLogSingleValueIfBlank_(sheet, rowIndex, columnName, value) {
+  const columnIndex = LOG_COLUMNS.indexOf(columnName);
+  if (!sheet || rowIndex < 2 || columnIndex < 0 ||
+      !LOG_CONFIG.SINGLE_VALUE_COLUMNS.includes(columnName)) return;
+
+  const normalized = columnName === 'Администратор'
+    ? normalizeLogFirstSingleValue_(value)
+    : normalizeLogSingleValue_(value);
+  if (!normalized) return;
+
+  const cell = sheet.getRange(rowIndex, columnIndex + 1);
+  if (normalizeLogSingleValue_(cell.getValue())) return;
+
+  cell.setNumberFormat('@').setValue(normalized).setWrap(false);
 }
 
 /**
@@ -262,11 +369,18 @@ function appendSessionLogRow_(sheet, payload = {}, addInitialEvent = true) {
     clientInfo.device || '',
     clientInfo.browser || '',
     addInitialEvent ? 'Открыл сайт' : '',
-    addInitialEvent ? 'Зашел на сайт' : '',
-    ''
+    addInitialEvent ? (payload.initialResult || 'Зашел на сайт') : '',
+    '',
+    payload.adminFio || ''
   ];
 
-  range.setNumberFormat('@').setValues([values]).setWrap(true);
+  getLogSingleValueColumnIndexes_().forEach(columnIndex => {
+    values[columnIndex] = LOG_COLUMNS[columnIndex] === 'Администратор'
+      ? normalizeLogFirstSingleValue_(values[columnIndex])
+      : normalizeLogSingleValue_(values[columnIndex]);
+  });
+  range.setNumberFormat('@').setValues([values]);
+  setLogRowWrapping_(range);
 
   if (sessionId) {
     range.getCell(1, 1).setNote(getLogSessionNote_(sessionId));
@@ -279,7 +393,7 @@ function appendSessionLogRow_(sheet, payload = {}, addInitialEvent = true) {
  * Гарантирует наличие строки текущей сессии.
  * Более поздние login/password/SNILS не заменяют первоначальные значения строки.
  */
-function ensureSessionLogRow_(sheet, payload = {}, sessionId = '') {
+function ensureSessionLogRow_(sheet, payload = {}, sessionId = '', addInitialEvent = true) {
   const normalizedSessionId = String(sessionId || '').trim();
   if (!normalizedSessionId || !sheet) return -1;
 
@@ -289,7 +403,7 @@ function ensureSessionLogRow_(sheet, payload = {}, sessionId = '') {
   const rowIndex = appendSessionLogRow_(sheet, {
     ...payload,
     sessionId: normalizedSessionId
-  }, true);
+  }, addInitialEvent !== false);
 
   rememberSessionLogRow_(normalizedSessionId, rowIndex);
   return rowIndex;
@@ -301,38 +415,66 @@ function ensureSessionLogRow_(sheet, payload = {}, sessionId = '') {
 function appendSessionLogPart_(sheet, rowIndex, columnName, text) {
   const value = String(text || '').trim();
   if (!sheet || rowIndex < 2 || !value) return;
+  appendSessionLogEvent_(sheet, rowIndex, { [columnName]: value });
+}
 
-  const columnIndex = LOG_COLUMNS.indexOf(columnName);
-  if (columnIndex < 0) return;
+/**
+ * Записывает одно событие сразу в несколько колонок журнала.
+ * Все значения события получают одну временную отметку и остаются
+ * на одной строке многострочных ячеек.
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
+ * @param {number} rowIndex
+ * @param {Object<string, *>} parts Значения по названиям колонок.
+ */
+function appendSessionLogEvent_(sheet, rowIndex, parts = {}) {
+  if (!sheet || rowIndex < 2 || !parts || typeof parts !== 'object') return;
+
+  const singleValueColumnIndexes = new Set(getLogSingleValueColumnIndexes_());
+  const updates = Object.entries(parts)
+    .map(([columnName, rawValue]) => ({
+      columnIndex: LOG_COLUMNS.indexOf(columnName),
+      value: String(rawValue ?? '').trim()
+    }))
+    // Однократные поля устанавливаются только при создании строки.
+    .filter(item => item.columnIndex >= 0 && !singleValueColumnIndexes.has(item.columnIndex));
+
+  if (!updates.length) return;
 
   const width = LOG_COLUMNS.length;
   const range = sheet.getRange(rowIndex, 1, 1, width);
   const values = range.getValues()[0];
   const now = formatLogDateTime(new Date());
 
-  // Каждое событие занимает одну общую строку во всех многострочных
-  // столбцах журнала. В остальных столбцах записывается пустое значение.
-  // Поэтому дата/время, действие, результат и локальные данные всегда
-  // находятся строго друг напротив друга.
+  // Событийные столбцы синхронизируются по общим временным отметкам.
+  // Постоянные поля (логин, дата рождения, СНИЛС, IP, устройство и браузер)
+  // в выравнивании не участвуют и остаются обычными однострочными значениями.
   const linesByColumn = values.map((cellValue, index) => {
+    if (singleValueColumnIndexes.has(index)) return null;
     const formatted = formatLogCellValue(index, cellValue);
     return formatted === '' ? [] : formatted.split('\n');
   });
 
-  const currentLineCount = Math.max(...linesByColumn.map(lines => lines.length), 0);
+  const eventColumns = linesByColumn.filter(lines => Array.isArray(lines));
+  const currentLineCount = Math.max(...eventColumns.map(lines => lines.length), 0);
   linesByColumn.forEach(lines => {
+    if (!Array.isArray(lines)) return;
     while (lines.length < currentLineCount) lines.push('');
     lines.push('');
   });
 
-  linesByColumn[0][linesByColumn[0].length - 1] = now;
-  linesByColumn[columnIndex][linesByColumn[columnIndex].length - 1] = value;
+  const dateTimeColumnIndex = LOG_COLUMNS.indexOf('Дата/время');
+  if (dateTimeColumnIndex >= 0) {
+    linesByColumn[dateTimeColumnIndex][linesByColumn[dateTimeColumnIndex].length - 1] = now;
+  }
+  updates.forEach(({ columnIndex, value }) => {
+    linesByColumn[columnIndex][linesByColumn[columnIndex].length - 1] = value;
+  });
 
   for (let i = 0; i < width; i++) {
+    if (!Array.isArray(linesByColumn[i])) continue;
     range.getCell(1, i + 1).setRichTextValue(buildLogRichText(linesByColumn[i]));
   }
 
-  range.setWrap(true);
 }
 
 /** Добавляет действие пользователя. */
@@ -388,25 +530,67 @@ function logLocalData(sessionId, localData) {
 }
 
 /** Создаёт строку только для нового открытия сайта. */
-function logPageOpen(payload = {}, sessionId = '') {
+function logPageOpen(payload = {}, sessionId = '', addInitialEvent = true) {
+  const totalStartedAt = Date.now();
   const normalizedSessionId = String(sessionId || '').trim();
   if (!normalizedSessionId) return;
 
+  const lockStartedAt = Date.now();
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return;
+  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) {
+    logStage('Журнал открытия: не удалось получить блокировку', lockStartedAt);
+    return;
+  }
+  logStage('Журнал открытия: получение блокировки', lockStartedAt);
 
   try {
+    const sheetStartedAt = Date.now();
     const sheet = getLogSheet();
+    logStage('Журнал открытия: подготовка листа', sheetStartedAt);
     if (!sheet) return;
 
-    if (findSessionLogRow_(sheet, normalizedSessionId) >= 2) return;
+    const lookupStartedAt = Date.now();
+    const existingRow = findSessionLogRow_(sheet, normalizedSessionId);
+    logStage('Журнал открытия: поиск существующей строки', lookupStartedAt);
+    if (existingRow >= 2) return;
 
+    const appendStartedAt = Date.now();
     const rowIndex = appendSessionLogRow_(sheet, {
       ...payload,
       sessionId: normalizedSessionId
-    }, true);
+    }, addInitialEvent !== false);
+    logStage('Журнал открытия: создание строки', appendStartedAt);
 
+    const cacheStartedAt = Date.now();
     rememberSessionLogRow_(normalizedSessionId, rowIndex);
+    logStage('Журнал открытия: сохранение номера строки в кэш', cacheStartedAt);
+  } finally {
+    lock.releaseLock();
+    logStage('Журнал открытия: всё выполнение', totalStartedAt);
+  }
+}
+
+/**
+ * Дописывает IP в уже созданную строку сессии.
+ * Вызывается отдельно после фонового получения IP и не участвует в авторизации.
+ */
+function updateSessionLogIp(sessionId, ip) {
+  const normalizedSessionId = String(sessionId || '').trim();
+  const normalizedIp = String(ip || '').trim();
+  if (!normalizedSessionId || !normalizedIp) return false;
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return false;
+
+  try {
+    // Строка уже должна быть создана основным запросом. Здесь не запускаем
+    // полную подготовку/нормализацию журнала повторно.
+    const sheet = getSheet(CONFIG.LOG_SHEET_NAME, true);
+    if (!sheet) return false;
+    const rowIndex = findSessionLogRow_(sheet, normalizedSessionId);
+    if (rowIndex < 2) return false;
+    setLogSingleValueIfBlank_(sheet, rowIndex, 'IP', normalizedIp);
+    return true;
   } finally {
     lock.releaseLock();
   }
@@ -416,19 +600,40 @@ function logPageOpen(payload = {}, sessionId = '') {
 function logAuthAttempt(payload = {}) {
   if (payload.clientInfo && payload.clientInfo.silent) return;
 
+  const totalStartedAt = Date.now();
+  const lockStartedAt = Date.now();
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) return;
+  if (!lock.tryLock(LOG_CONFIG.lockWaitMs)) {
+    logStage('Журнал результата авторизации: блокировка не получена', lockStartedAt);
+    return;
+  }
+  logStage('Журнал результата авторизации: получение блокировки', lockStartedAt);
 
   try {
+    const sheetStartedAt = Date.now();
     const sheet = getLogSheet();
+    logStage('Журнал результата авторизации: подготовка листа', sheetStartedAt);
     if (!sheet) return;
 
-    const rowIndex = ensureSessionLogRow_(sheet, payload, payload.sessionId);
+    const rowLookupStartedAt = Date.now();
+    const rowIndex = ensureSessionLogRow_(sheet, payload, payload.sessionId, payload.createOpening === true);
+    logStage('Журнал результата авторизации: поиск строки сессии', rowLookupStartedAt);
     if (rowIndex >= 2) {
-      appendSessionLogPart_(sheet, rowIndex, 'Результат действия', payload.status);
+      const adminStartedAt = Date.now();
+      // Администратор — однократное поле. Авторизация может определить его
+      // уже после создания строки открытия сайта; заполняем только пустую ячейку.
+      setLogSingleValueIfBlank_(sheet, rowIndex, 'Администратор', payload.adminFio);
+      logStage('Журнал результата авторизации: запись администратора', adminStartedAt);
+
+      const eventStartedAt = Date.now();
+      appendSessionLogEvent_(sheet, rowIndex, {
+        'Результат действия': payload.status
+      });
+      logStage('Журнал результата авторизации: запись результата', eventStartedAt);
     }
   } finally {
     lock.releaseLock();
+    logStage('Журнал результата авторизации: всё выполнение', totalStartedAt);
   }
 }
 
@@ -579,6 +784,32 @@ function canLoadAthleteDirectory_(fio) {
 }
 
 /**
+ * Проверяет обычное серверное разрешение на заполнение тренировки по ФИО/группе.
+ * ФИО и группа берутся только из строки, повторно найденной сервером по реквизитам входа.
+ * Административный доступ подтверждается отдельным подписанным серверным пропуском;
+ * локальная метка adminFio сама по себе полномочий не даёт.
+ * @param {string} fio Подтверждённое ФИО пользователя.
+ * @param {string} group Подтверждённая тренировочная группа пользователя.
+ * @returns {boolean}
+ */
+function canFillTraining_(fio, group) {
+  const access = TRAINING_CONFIG.fillAccess || {};
+  const normalizedFio = normalizeTrainingName(fio);
+  const normalizedGroup = normalizeTrainingName(group);
+  const allowedFios = Array.isArray(access.fios) ? access.fios : [];
+  const allowedGroups = Array.isArray(access.groups) ? access.groups : [];
+
+  const fioAllowed = Boolean(normalizedFio) && allowedFios.some(value =>
+    normalizeTrainingName(value) === normalizedFio
+  );
+  const groupAllowed = Boolean(normalizedGroup) && allowedGroups.some(value =>
+    normalizeTrainingName(value) === normalizedGroup
+  );
+
+  return fioAllowed || groupAllowed;
+}
+
+/**
  * Возвращает только три поля, необходимые для автоподсказок.
  * Другие столбцы листа «Результат» клиенту не передаются.
  * @returns {Array<{fio:string,birthDate:string,snils:string}>}
@@ -626,6 +857,300 @@ function getAthleteDirectoryForClient_() {
 }
 
 /**
+ * Создаёт короткоживущий пропуск на получение полного справочника.
+ * Пропуск выдаётся только после успешной проверки всех требуемых факторов входа.
+ * @param {string} adminFio Подтверждённое ФИО администратора.
+ * @returns {string}
+ */
+function createAthleteDirectoryAccessToken_(adminFio) {
+  const normalizedAdminFio = String(adminFio || '').trim();
+  if (!canLoadAthleteDirectory_(normalizedAdminFio)) return '';
+
+  const token = Utilities.getUuid();
+  const cacheKey = 'document-athlete-directory-access:' + token;
+  CacheService.getScriptCache().put(cacheKey, JSON.stringify({
+    adminFio: normalizedAdminFio
+  }), 600);
+  return token;
+}
+
+/**
+ * Возвращает секрет подписи административных полномочий.
+ * Секрет создаётся один раз и хранится только в ScriptProperties.
+ * @returns {string}
+ */
+function getAdminAccessTokenSecret_() {
+  const properties = PropertiesService.getScriptProperties();
+  const propertyKey = 'DBV5_ADMIN_ACCESS_TOKEN_SECRET_V1';
+  let secret = properties.getProperty(propertyKey);
+  if (secret) return secret;
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    secret = properties.getProperty(propertyKey);
+    if (!secret) {
+      secret = Utilities.getUuid() + Utilities.getUuid();
+      properties.setProperty(propertyKey, secret);
+    }
+    return secret;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Рассчитывает срок административного доступа в календарных месяцах
+ * и часовом поясе приложения.
+ * @returns {number} Время истечения в миллисекундах Unix.
+ */
+function getAdminAccessTokenExpiry_() {
+  const months = Number(GENERAL_CLIENT_CONFIG.storageRetention.documentAthleteDirectoryMonths);
+  if (!Number.isInteger(months) || months < 1) {
+    throw new Error('Некорректный срок хранения справочника спортсменов.');
+  }
+
+  const timeZone = CONFIG.TIMEZONE;
+  const now = new Date();
+  const parts = Utilities.formatDate(now, timeZone, 'yyyy|M|d|H|m|s')
+    .split('|')
+    .map(Number);
+  const offsetText = Utilities.formatDate(now, timeZone, 'Z');
+  const offsetMatch = String(offsetText).match(/^([+-])(\d{2})(\d{2})$/);
+  if (parts.length !== 6 || !offsetMatch || parts.some(value => !Number.isFinite(value))) {
+    throw new Error('Не удалось рассчитать срок административного доступа.');
+  }
+
+  const totalMonths = parts[0] * 12 + (parts[1] - 1) + months;
+  const year = Math.floor(totalMonths / 12);
+  const month = totalMonths % 12;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const day = Math.min(parts[2], lastDay);
+  const localTimeAsUtc = Date.UTC(year, month, day, parts[3], parts[4], parts[5]);
+  const offsetSign = offsetMatch[1] === '-' ? -1 : 1;
+  const offsetMinutes = offsetSign * (Number(offsetMatch[2]) * 60 + Number(offsetMatch[3]));
+
+  return localTimeAsUtc - offsetMinutes * 60 * 1000;
+}
+
+/**
+ * Создаёт подписанный сервером пропуск на административные операции.
+ * Он действует столько же, сколько локальный справочник, и не зависит
+ * от переданного клиентом значения adminFio.
+ * @param {string} adminFio ФИО администратора из серверного списка.
+ * @returns {{token:string,expiresAt:number}|null}
+ */
+function createAdminAccessToken_(adminFio) {
+  const normalizedAdminFio = String(adminFio || '').trim();
+  if (!canLoadAthleteDirectory_(normalizedAdminFio)) return null;
+
+  const expiresAt = getAdminAccessTokenExpiry_();
+  const payload = Utilities.base64EncodeWebSafe(JSON.stringify({
+    version: 1,
+    adminFio: normalizedAdminFio,
+    expiresAt,
+    nonce: Utilities.getUuid()
+  }), Utilities.Charset.UTF_8);
+  const signature = Utilities.base64EncodeWebSafe(
+    Utilities.computeHmacSha256Signature(payload, getAdminAccessTokenSecret_())
+  );
+
+  return { token: payload + '.' + signature, expiresAt };
+}
+
+/**
+ * Проверяет подписанный административный пропуск.
+ * @param {string} token Пропуск из локального хранилища браузера.
+ * @returns {{adminFio:string,expiresAt:number}|null}
+ */
+function verifyAdminAccessToken_(token) {
+  try {
+    const parts = String(token || '').trim().split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+
+    const expectedSignature = Utilities.base64EncodeWebSafe(
+      Utilities.computeHmacSha256Signature(parts[0], getAdminAccessTokenSecret_())
+    );
+    if (!constantTimeStringEquals_(expectedSignature, parts[1])) return null;
+
+    const payloadText = Utilities.newBlob(
+      Utilities.base64DecodeWebSafe(parts[0])
+    ).getDataAsString('UTF-8');
+    const payload = JSON.parse(payloadText);
+    const adminFio = String(payload && payload.adminFio || '').trim();
+    const expiresAt = Number(payload && payload.expiresAt);
+
+    if (payload.version !== 1 ||
+        !adminFio ||
+        !Number.isFinite(expiresAt) ||
+        expiresAt <= Date.now() ||
+        !canLoadAthleteDirectory_(adminFio)) {
+      return null;
+    }
+
+    return { adminFio, expiresAt };
+  } catch (_error) {
+    return null;
+  }
+}
+
+/**
+ * Сравнивает подписи без досрочного выхода по несовпадающему символу.
+ * @param {string} first
+ * @param {string} second
+ * @returns {boolean}
+ */
+function constantTimeStringEquals_(first, second) {
+  const a = String(first || '');
+  const b = String(second || '');
+  if (a.length !== b.length) return false;
+
+  let difference = 0;
+  for (let i = 0; i < a.length; i++) {
+    difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return difference === 0;
+}
+
+/**
+ * Отдельно загружает полный список для уже авторизованного администратора.
+ * @param {string} accessToken Короткоживущий пропуск, выданный при успешном входе.
+ * @returns {{athleteDirectory?: Array, error?: string}}
+ */
+function loadAthleteDirectoryForClient(accessToken) {
+  const token = String(accessToken || '').trim();
+  if (!token) return { error: 'Не передан доступ к справочнику спортсменов.' };
+
+  const cacheKey = 'document-athlete-directory-access:' + token;
+  const cachedTicket = CacheService.getScriptCache().get(cacheKey);
+  if (!cachedTicket) return { error: 'Срок доступа к справочнику истёк. Выполните вход повторно.' };
+
+  let ticket;
+  try {
+    ticket = JSON.parse(cachedTicket);
+  } catch (_error) {
+    return { error: 'Не удалось проверить доступ к справочнику спортсменов.' };
+  }
+
+  const adminFio = String(ticket && ticket.adminFio || '').trim();
+  if (!canLoadAthleteDirectory_(adminFio)) {
+    return { error: 'Нет разрешения на получение полного справочника спортсменов.' };
+  }
+
+  const startedAt = Date.now();
+  try {
+    const athleteDirectory = getAthleteDirectoryForClient_();
+    const adminAccess = createAdminAccessToken_(adminFio);
+    if (!adminAccess) throw new Error('Не удалось выдать административный доступ.');
+    logStage('Фоновая загрузка полного справочника спортсменов', startedAt);
+    return {
+      athleteDirectory,
+      adminFio,
+      adminAccessToken: adminAccess.token,
+      adminAccessExpiresAt: adminAccess.expiresAt
+    };
+  } catch (error) {
+    Logger.log('Не удалось загрузить полный справочник спортсменов: ' + error.message);
+    logStage('Фоновая загрузка полного справочника спортсменов завершилась ошибкой', startedAt);
+    return { error: 'Не удалось обновить полный список спортсменов.' };
+  }
+}
+
+/**
+ * Возвращает конфигурацию поля по текущему или прежнему заголовку таблицы.
+ * aliases позволяют переименовать поле в интерфейсе, не теряя совместимость
+ * с существующим заголовком листа «Результат».
+ * @param {string} columnName
+ * @returns {Object|null}
+ */
+function getDocumentFieldConfig_(columnName) {
+  const name = String(columnName || '');
+  if (!name) return null;
+
+  if (Object.prototype.hasOwnProperty.call(EDIT_CONFIG.fields, name)) {
+    return EDIT_CONFIG.fields[name];
+  }
+
+  for (const fieldConfig of Object.values(EDIT_CONFIG.fields)) {
+    if (Array.isArray(fieldConfig.aliases) && fieldConfig.aliases.includes(name)) {
+      return fieldConfig;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Однократно приводит заголовки полей ИАС «Спорт» в листе «Результат».
+ *
+ * Запускать вручную после публикации обновления. Функция:
+ * - переименовывает старый заголовок ID без изменения значений столбца;
+ * - добавляет рядом пустой столбец регистрации, если его ещё нет;
+ * - выделяет заголовки жёлтым цветом, чтобы оба поля попали в интерфейс.
+ *
+ * Повторный запуск безопасен: существующие столбцы и их значения не дублируются.
+ * @returns {{idColumn:number,registrationColumn:number,renamed:boolean,created:boolean}}
+ */
+function migrateSportRegisterDocumentColumns() {
+  const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
+  if (!sheet) throw new Error('Лист «Результат» не найден.');
+
+  const lastCol = sheet.getLastColumn();
+  if (lastCol < 1) throw new Error('На листе «Результат» нет заголовков.');
+
+  const header = sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0]
+    .map(value => String(value || '').trim());
+  const oldIdName = 'ID номер МГФСО (С)';
+  const idName = 'ИАС «Спорт» ID (С)';
+  const registrationName = 'Регистрация ИАС «Спорт» ID (С)';
+
+  let oldIdIndex = header.indexOf(oldIdName);
+  let idIndex = header.indexOf(idName);
+  let registrationIndex = header.indexOf(registrationName);
+  let renamed = false;
+  let created = false;
+
+  if (oldIdIndex >= 0 && idIndex >= 0 && oldIdIndex !== idIndex) {
+    throw new Error('Найдены оба столбца ID: старый и новый. Автоматическое объединение не выполняется, чтобы не потерять данные.');
+  }
+
+  const resolvedIdIndex = idIndex >= 0 ? idIndex : oldIdIndex;
+  if (registrationIndex >= 0 && resolvedIdIndex >= 0 &&
+      registrationIndex !== resolvedIdIndex + 1) {
+    throw new Error('Столбец «Регистрация ИАС «Спорт» ID (С)» уже существует, но находится не рядом с ID. Переместите его сразу после столбца ID вручную.');
+  }
+
+  if (idIndex < 0 && oldIdIndex >= 0) {
+    idIndex = oldIdIndex;
+    sheet.getRange(1, idIndex + 1).setValue(idName).setBackground(CONFIG.YELLOW);
+    renamed = true;
+  } else if (idIndex >= 0) {
+    sheet.getRange(1, idIndex + 1).setBackground(CONFIG.YELLOW);
+  } else {
+    throw new Error('Не найден столбец «ID номер МГФСО (С)» или «ИАС «Спорт» ID (С)».');
+  }
+
+  if (registrationIndex < 0) {
+    sheet.insertColumnAfter(idIndex + 1);
+    registrationIndex = idIndex + 1;
+    sheet.getRange(1, registrationIndex + 1)
+      .setNumberFormat('@')
+      .setValue(registrationName)
+      .setBackground(CONFIG.YELLOW);
+    created = true;
+  } else {
+    sheet.getRange(1, registrationIndex + 1).setBackground(CONFIG.YELLOW);
+  }
+
+  return {
+    idColumn: idIndex + 1,
+    registrationColumn: registrationIndex + 1,
+    renamed,
+    created
+  };
+}
+
+/**
  * Собирает данные строки только по разрешенным колонкам.
  * @param {Array<*>} row Значения строки.
  * @param {string[]} header Заголовки.
@@ -633,6 +1158,7 @@ function getAthleteDirectoryForClient_() {
  * @param {number[]} allowedCols Индексы разрешенных колонок.
  */
 function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowIndex = null, options = {}) {
+  const totalStartedAt = Date.now();
   const loginCol = header.indexOf(CONFIG.AUTH.loginHeader);
   const birthDateCol = header.indexOf(CONFIG.AUTH.passwordHeader);
   const snilsCol = header.indexOf(CONFIG.AUTH.snilsHeader);
@@ -641,35 +1167,53 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
     birthDate: birthDateCol >= 0 ? formatAuthPasswordValue_(row[birthDateCol]).trim() : '',
     snils: snilsCol >= 0 ? normalizeSnils(row[snilsCol]) : ''
   };
+  const trainingGroupCol = header.indexOf(TRAINING_CONFIG.athleteGroupHeader);
+  const trainingGroup = trainingGroupCol >= 0
+    ? formatCellValue(row[trainingGroupCol]).trim()
+    : '';
 
+  const baseResponseStartedAt = Date.now();
   const response = {
     sourceRowIndex,
     authIdentity,
+    canFillTraining: canFillTraining_(authIdentity.fio, trainingGroup),
     header: allowedCols.map(i => header[i]),
     row: allowedCols.map(i => formatCellValue(row[i])),
     colors: allowedCols.map(i => backgrounds[i]),
     // FILE-поля хранят URL только на сервере. Клиент получает признак наличия,
     // а содержимое файла выдаётся отдельным авторизованным запросом.
     fileStates: allowedCols.map(i => {
-      const fieldConfig = EDIT_CONFIG.fields[header[i]];
+      const fieldConfig = getDocumentFieldConfig_(header[i]);
       return fieldConfig && fieldConfig.rule === 'FILE'
         ? { hasFile: Boolean(formatCellValue(row[i]).trim()) }
         : null;
     })
   };
 
-  // Полный справочник отправляется только после активной успешной авторизации
-  // пользователя, чьё подтверждённое ФИО указано в конфигурации.
+  logStage('Подготовка ответа: базовые данные спортсмена', baseResponseStartedAt);
+
+  // Конфигурация редактирования передаётся вместе с успешным входом,
+  // чтобы браузеру не требовался отдельный запрос getEditConfig().
+  const editConfigStartedAt = Date.now();
+  if (options.includeEditConfig === true) response.editConfig = EDIT_CONFIG;
+  logStage('Подготовка ответа: добавление конфигурации полей', editConfigStartedAt);
+
+  // Для администратора выдаётся короткоживущий пропуск на отдельную
+  // фоновую загрузку полного справочника. Сам список в ответ входа не включается.
   if (options.includeAthleteDirectory === true && canLoadAthleteDirectory_(authIdentity.fio)) {
+    const directoryTicketStartedAt = Date.now();
     try {
-      response.athleteDirectory = getAthleteDirectoryForClient_();
+      response.athleteDirectoryToken = createAthleteDirectoryAccessToken_(authIdentity.fio);
+      if (!response.athleteDirectoryToken) response.athleteDirectoryLoadFailed = true;
     } catch (error) {
-      // Ошибка обновления справочника не должна отменять успешный вход.
-      Logger.log('Не удалось подготовить локальный справочник спортсменов: ' + error.message);
+      // Неудача выдачи пропуска не должна отменять успешный вход.
+      Logger.log('Не удалось выдать доступ к фоновому справочнику спортсменов: ' + error.message);
       response.athleteDirectoryLoadFailed = true;
     }
+    logStage('Подготовка ответа: выдача доступа к справочнику', directoryTicketStartedAt);
   }
 
+  logStage('Подготовка ответа: общая длительность', totalStartedAt);
   return response;
 }
 
@@ -690,28 +1234,59 @@ function logStage(stage, startedAt) {
  * @param {Object} [clientInfo={}] Данные об устройстве.
  * @returns {Object}
  */
-function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = '') {
+/**
+ * Прикрепляет к ответу событие для отдельной фоновой записи журнала.
+ * Тихие проверки не должны создавать записи.
+ */
+function attachAuthLogEvent_(response, clientInfo, status, adminFio = '') {
+  if (clientInfo && clientInfo.silent) return response;
+  return Object.assign({}, response, {
+    logEvent: {
+      status: String(status || ''),
+      adminFio: String(adminFio || '').trim()
+    }
+  });
+}
+
+/**
+ * Проверяет реквизиты и возвращает данные спортсмена.
+ * Запись результата в журнал выполняется браузером отдельным фоновым вызовом
+ * после получения этого ответа и не задерживает авторизацию.
+ */
+function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = '', adminFio = '') {
   const startedAt = Date.now();
   logStage('Начало checkLogin', startedAt);
 
+  const sheetOpenStartedAt = Date.now();
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
+  logStage('checkLogin: получение листа «Результат»', sheetOpenStartedAt);
 
   if (!sheet) {
-    logAuthAttempt({ login, password, snils, clientInfo, sessionId, status: 'Лист не найден' });
-    return { error: 'Лист с результатами не найден.' };
+    return attachAuthLogEvent_(
+      { error: 'Лист с результатами не найден.' },
+      clientInfo, 'Лист не найден', adminFio
+    );
   }
 
+  const boundsStartedAt = Date.now();
   const lastRow = sheet.getLastRow();
   const lastCol = sheet.getLastColumn();
-  logStage(`Получены границы листа: rows=${lastRow}, cols=${lastCol}`, startedAt);
+  logStage(`checkLogin: границы листа rows=${lastRow}, cols=${lastCol}`, boundsStartedAt);
 
   if (lastRow < 2 || lastCol < 1) {
-    return { error: 'Таблица пуста.' };
+    return attachAuthLogEvent_(
+      { error: 'Таблица пуста.' },
+      clientInfo, 'Таблица пуста', adminFio
+    );
   }
 
+  const headerStartedAt = Date.now();
   const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  logStage('checkLogin: чтение заголовков', headerStartedAt);
+
+  const headerColorsStartedAt = Date.now();
   const headerColors = sheet.getRange(1, 1, 1, lastCol).getBackgrounds()[0];
-  logStage('Загружены заголовки и цвета заголовков', startedAt);
+  logStage('checkLogin: чтение цветов заголовков', headerColorsStartedAt);
 
   let authCols;
   let allowedCols;
@@ -720,47 +1295,74 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
     authCols = getAuthColumnIndexes(header);
     allowedCols = getAllowedColumnIndexes(headerColors);
   } catch (_error) {
-    logAuthAttempt({ login, password, snils, clientInfo, sessionId, status: 'Ошибка конфигурации столбцов' });
-    return { error: 'Ошибка структуры таблицы.' };
+    return attachAuthLogEvent_(
+      { error: 'Ошибка структуры таблицы.' },
+      clientInfo, 'Ошибка конфигурации столбцов', adminFio
+    );
   }
 
   const rowCount = lastRow - 1;
   const normalizedLogin = normalizeLogin(login);
   const snilsCol = getSnilsColumnIndex(header);
+  const authColumnsStartedAt = Date.now();
   const { logins, passwords, snilsValues } = loadAuthColumns(sheet, rowCount, authCols, snilsCol);
   const expectedSnils = normalizeSnils(snils);
-  logStage('Загружены только колонки авторизации/СНИЛС', startedAt);
+  logStage('checkLogin: загрузка столбцов ФИО/даты/СНИЛС', authColumnsStartedAt);
 
+  const searchStartedAt = Date.now();
   for (let i = 0; i < rowCount; i++) {
     const rowLogin = normalizeLogin(logins[i][0]);
     const rowPassword = formatAuthPasswordValue_(passwords[i][0]).trim();
 
     if (rowLogin === normalizedLogin && rowPassword === password) {
       const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
+      const matchedFio = formatCellValue(logins[i][0]).trim();
+      const logAdminFio = canLoadAthleteDirectory_(matchedFio) ? matchedFio : adminFio;
+      logStage(`checkLogin: найдено совпадение на строке ${i + 2}`, searchStartedAt);
+
       if (rowSnils && rowSnils !== expectedSnils) {
         const snilsVisible = Boolean(clientInfo.snilsVisible);
         const snilsStatus = expectedSnils && snilsVisible ? 'Неверный СНИЛС' : 'Требуется ввод СНИЛС';
-        logAuthAttempt({ login, password, snils, clientInfo, sessionId, status: snilsStatus });
-        logStage(expectedSnils && snilsVisible ? 'Совпадение найдено, СНИЛС неверный' : 'Совпадение найдено, требуется СНИЛС', startedAt);
-        return { requiresSnils: true, snilsError: expectedSnils && snilsVisible ? 'invalid' : 'required' };
+        logStage(
+          expectedSnils && snilsVisible
+            ? 'Совпадение найдено, СНИЛС неверный'
+            : 'Совпадение найдено, требуется СНИЛС',
+          startedAt
+        );
+        return attachAuthLogEvent_({
+          requiresSnils: true,
+          snilsError: expectedSnils && snilsVisible ? 'invalid' : 'required'
+        }, clientInfo, snilsStatus, logAdminFio);
       }
 
       const rowIndex = i + 2;
+
+      const rowValuesStartedAt = Date.now();
       const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
+      logStage('checkLogin: чтение найденной строки (' + lastCol + ' столбцов)', rowValuesStartedAt);
+
+      const rowColorsStartedAt = Date.now();
       const rowBackgrounds = sheet.getRange(rowIndex, 1, 1, lastCol).getBackgrounds()[0];
-      logAuthAttempt({ login, password, snils, clientInfo, sessionId, status: 'Удачный вход' });
-      logStage('Совпадение найдено, данные строки загружены', startedAt);
-      return prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
-          includeAthleteDirectory: clientInfo.silent !== true
-        });
+      logStage('checkLogin: чтение цветов найденной строки', rowColorsStartedAt);
+
+      const responseStartedAt = Date.now();
+      const response = prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
+        includeAthleteDirectory: clientInfo.silent !== true,
+        includeEditConfig: clientInfo.silent !== true
+      });
+      logStage('checkLogin: полная подготовка ответа после совпадения', responseStartedAt);
+      logStage('checkLogin: полное выполнение', startedAt);
+      return attachAuthLogEvent_(response, clientInfo, 'Удачный вход', logAdminFio);
     }
   }
 
-  logAuthAttempt({ login, password, snils, clientInfo, sessionId, status: 'Неудачный вход: ФИО/дата' });
+  logStage('checkLogin: перебор строк без совпадения', searchStartedAt);
   logStage('Совпадение не найдено', startedAt);
-  return { error: 'Неправильно введены ФИО или дата рождения.' };
+  return attachAuthLogEvent_(
+    { error: 'Неправильно введены ФИО или дата рождения.' },
+    clientInfo, 'Неудачный вход: ФИО/дата', adminFio
+  );
 }
-
 
 /**
  * Второй фактор: проверка СНИЛС после успешного совпадения ФИО и даты рождения.
@@ -770,7 +1372,7 @@ function checkLogin(login, password, clientInfo = {}, snils = '', sessionId = ''
  * @param {Object} [clientInfo={}] Данные клиента.
  * @returns {Object}
  */
-function verifySnils(login, password, snils, clientInfo = {}, sessionId = '') {
+function verifySnils(login, password, snils, clientInfo = {}, sessionId = '', adminFio = '') {
   const startedAt = Date.now();
   logStage('Начало verifySnils', startedAt);
 
@@ -820,24 +1422,32 @@ function verifySnils(login, password, snils, clientInfo = {}, sessionId = '') {
         const rowIndex = i + 2;
         const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
         const rowBackgrounds = sheet.getRange(rowIndex, 1, 1, lastCol).getBackgrounds()[0];
-        logAuthAttempt({ login, password, snils, clientInfo, sessionId, status: 'Удачный вход без СНИЛС' });
+        const authenticatedFio = formatCellValue(row[authCols.loginCol]).trim();
+        const logAdminFio = canLoadAthleteDirectory_(authenticatedFio) ? authenticatedFio : adminFio;
+        logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Удачный вход без СНИЛС' });
         return prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
-          includeAthleteDirectory: clientInfo.silent !== true
+          includeAthleteDirectory: clientInfo.silent !== true,
+          includeEditConfig: clientInfo.silent !== true
         });
       }
 
       if (rowSnils !== expectedSnils) {
-        logAuthAttempt({ login, password, snils, clientInfo, sessionId, status: 'Неверный СНИЛС' });
+        const matchedFio = formatCellValue(logins[i][0]).trim();
+        const logAdminFio = canLoadAthleteDirectory_(matchedFio) ? matchedFio : adminFio;
+        logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Неверный СНИЛС' });
         return { error: 'Неверный СНИЛС.' };
       }
 
       const rowIndex = i + 2;
       const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
       const rowBackgrounds = sheet.getRange(rowIndex, 1, 1, lastCol).getBackgrounds()[0];
-      logAuthAttempt({ login, password, snils, clientInfo, sessionId, status: 'Удачный вход по СНИЛС' });
+      const authenticatedFio = formatCellValue(row[authCols.loginCol]).trim();
+      const logAdminFio = canLoadAthleteDirectory_(authenticatedFio) ? authenticatedFio : adminFio;
+      logAuthAttempt({ login, password, snils, clientInfo, sessionId, adminFio: logAdminFio, status: 'Удачный вход по СНИЛС' });
       logStage('СНИЛС подтвержден, данные строки загружены', startedAt);
       return prepareRowForClient(row, header, rowBackgrounds, allowedCols, rowIndex, {
-          includeAthleteDirectory: clientInfo.silent !== true
+          includeAthleteDirectory: clientInfo.silent !== true,
+          includeEditConfig: clientInfo.silent !== true
         });
     }
   }
@@ -853,9 +1463,67 @@ function verifySnils(login, password, snils, clientInfo = {}, sessionId = '') {
  * @param {string[]} inputs Введенные сокращенные ФИО.
  * @returns {Array<Object|null>}
  */
-function findNames(inputs) {
+function findAuthenticatedResultRowForAccess_(login, password, snils) {
+  const normalizedLogin = normalizeLogin(login);
+  const normalizedPassword = String(password || '').trim();
+  if (!normalizedLogin || !normalizedPassword) return null;
+
+  const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
+  if (!sheet) return null;
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return null;
+
+  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const authCols = getAuthColumnIndexes(header);
+  const snilsCol = getSnilsColumnIndex(header);
+  const rowCount = lastRow - 1;
+  const { logins, passwords, snilsValues } = loadAuthColumns(sheet, rowCount, authCols, snilsCol);
+  const normalizedSnils = normalizeSnils(snils);
+  const groupCol = header.indexOf(TRAINING_CONFIG.athleteGroupHeader);
+
+  for (let i = 0; i < rowCount; i++) {
+    const rowLogin = normalizeLogin(logins[i][0]);
+    const rowPassword = formatAuthPasswordValue_(passwords[i][0]).trim();
+    if (rowLogin !== normalizedLogin || rowPassword !== normalizedPassword) continue;
+
+    const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
+    if (rowSnils && (!normalizedSnils || rowSnils !== normalizedSnils)) return null;
+
+    const fio = formatCellValue(logins[i][0]).trim();
+    const group = groupCol >= 0
+      ? formatCellValue(sheet.getRange(i + 2, groupCol + 1).getValue()).trim()
+      : '';
+    return { fio, group };
+  }
+
+  return null;
+}
+
+/**
+ * Подбирает ФИО только после серверной проверки права на заполнение.
+ * @param {string[]} inputs Введённые сокращённые ФИО.
+ * @param {string} login Подтверждаемое ФИО пользователя.
+ * @param {string} password Дата рождения.
+ * @param {string} snils СНИЛС, если он указан в карточке.
+ * @param {string} adminAccessToken Подписанный сервером административный пропуск.
+ * @returns {Array<Object|null>}
+ */
+function findNames(inputs, login, password, snils, adminAccessToken = '') {
+  const authenticatedRow = findAuthenticatedResultRowForAccess_(login, password, snils);
+  if (!authenticatedRow) {
+    throw new Error('Для подбора ФИО необходимо повторно подтвердить вход.');
+  }
+
+  const hasAdminAccess = Boolean(verifyAdminAccessToken_(adminAccessToken));
+  if (!canFillTraining_(authenticatedRow.fio, authenticatedRow.group) && !hasAdminAccess) {
+    throw new Error('Нет права на подбор ФИО для заполнения посещаемости.');
+  }
+
+  const values = Array.isArray(inputs) ? inputs : [];
   const fullNames = loadFullNames();
-  return inputs.map(input => processInput(input, fullNames));
+  return values.map(input => processInput(input, fullNames));
 }
 
 /**
@@ -1249,10 +1917,16 @@ function isValidRuDate_(value) {
   return day <= daysInMonth;
 }
 
-function validateEditableFieldValue_(columnName, value) {
-  const fieldConfig = EDIT_CONFIG.fields[String(columnName || '')];
+function canEditDocumentField_(fieldConfig, adminAccessToken = '') {
+  if (!fieldConfig) return false;
+  if (fieldConfig.editable === true) return true;
+  return fieldConfig.editable === 'admin' && Boolean(verifyAdminAccessToken_(adminAccessToken));
+}
+
+function validateEditableFieldValue_(columnName, value, adminAccessToken = '') {
+  const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig) throw new Error('Поле не настроено для редактирования.');
-  if (fieldConfig.editable !== true) throw new Error('Изменение этого поля запрещено.');
+  if (!canEditDocumentField_(fieldConfig, adminAccessToken)) throw new Error('Изменение этого поля запрещено.');
 
   const rule = EDIT_CONFIG.rules[fieldConfig.rule];
   if (!rule) throw new Error('Для поля не найдено правило проверки.');
@@ -1268,7 +1942,7 @@ function validateEditableFieldValue_(columnName, value) {
   }
 
   if (!new RegExp(rule.regex).test(normalizedValue)) {
-    throw new Error(`Значение поля "${columnName}" не соответствует правилу: ${rule.title}.`);
+    throw new Error(`Значение поля "${columnName}" не соответствует правилу: ${fieldConfig.rule}.`);
   }
 
   if (rule.special === 'year' && !isEnrollmentYearInRange_(normalizedValue)) {
@@ -1282,10 +1956,14 @@ function validateEditableFieldValue_(columnName, value) {
   return { fieldConfig, rule, value: normalizedValue };
 }
 
-function prependSiteEditNote_(cell, historyTimestamp, newValue) {
-  const note = cell.getNote() || '';
+function buildSiteEditNote_(existingNote, historyTimestamp, newValue) {
+  const note = String(existingNote || '');
   const historyLine = `С: ${historyTimestamp}, ${newValue}`;
-  cell.setNote(note ? `${historyLine}\n${note}` : historyLine);
+  return note ? `${historyLine}\n${note}` : historyLine;
+}
+
+function prependSiteEditNote_(cell, historyTimestamp, newValue) {
+  cell.setNote(buildSiteEditNote_(cell.getNote(), historyTimestamp, newValue));
 }
 
 function parseRuDateToDate_(value) {
@@ -1335,10 +2013,11 @@ function runFieldOnSaveAction_(fieldConfig, sheet, header, rowIndex, historyTime
  * @param {string} snils
  * @param {string} columnName
  * @param {string} value
+ * @param {string} [adminAccessToken] Подписанный сервером административный пропуск.
  * @returns {{ok:boolean}}
  */
-function updateResultCell(login, password, snils, columnName, value) {
-  const validation = validateEditableFieldValue_(columnName, value);
+function updateResultCell(login, password, snils, columnName, value, adminAccessToken = '') {
+  const validation = validateEditableFieldValue_(columnName, value, adminAccessToken);
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
 
@@ -1364,7 +2043,7 @@ function updateResultCell(login, password, snils, columnName, value) {
     if (rowLogin !== normalizedLogin || rowPassword !== String(password || '').trim()) continue;
 
     const rowSnils = normalizeSnils(snilsValues[i][0]);
-    if (rowSnils && normalizedSnils && rowSnils !== normalizedSnils) continue;
+    if (rowSnils && (!normalizedSnils || rowSnils !== normalizedSnils)) continue;
 
     const rowIndex = i + 2;
 
@@ -1376,7 +2055,29 @@ function updateResultCell(login, password, snils, columnName, value) {
   isDate: validation.rule.special === 'date'
 });
     const onSaveChanged = changed ? runFieldOnSaveAction_(validation.fieldConfig, sheet, header, rowIndex, historyTimestamp) : false;
-    return { ok: true, identityChanged: changed && identityChanged, changed, onSaveChanged };
+
+    const response = { ok: true, identityChanged: changed && identityChanged, changed, onSaveChanged };
+    if (identityChanged && changed) {
+      // Возвращаем именно сохранённые сервером реквизиты и повторно вычисленное
+      // право заполнения посещаемости для той же строки.
+      const updatedRow = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
+      const loginCol = authCols.loginCol;
+      const birthDateCol = authCols.passCol;
+      const updatedSnilsCol = getSnilsColumnIndex(header);
+      const groupCol = header.indexOf(TRAINING_CONFIG.athleteGroupHeader);
+      const updatedFio = formatCellValue(updatedRow[loginCol]).trim();
+      const updatedBirthDate = formatAuthPasswordValue_(updatedRow[birthDateCol]).trim();
+      const updatedSnils = updatedSnilsCol >= 0 ? normalizeSnils(updatedRow[updatedSnilsCol]) : '';
+      const updatedGroup = groupCol >= 0 ? formatCellValue(updatedRow[groupCol]).trim() : '';
+
+      response.authIdentity = {
+        fio: updatedFio,
+        birthDate: updatedBirthDate,
+        snils: updatedSnils
+      };
+      response.canFillTraining = canFillTraining_(updatedFio, updatedGroup);
+    }
+    return response;
   }
 
   throw new Error('Строка для обновления не найдена.');
@@ -1447,41 +2148,620 @@ function getOrCreateUserAttachmentsFolder_(rootFolder, folderName) {
   return folders.hasNext() ? folders.next() : rootFolder.createFolder(folderName);
 }
 
+
+function logAttachmentStage_(operation, stage, startedAt) {
+  Logger.log(`[ATTACHMENT][${operation}][${Date.now() - startedAt}ms] ${stage}`);
+}
+
 /**
- * Перемещает заменяемый файл приложения в корзину, если в ячейке есть ссылка Drive.
- * @param {*} value URL прежнего файла.
+ * Возвращает серверный OAuth-токен Яндекс Диска.
+ * Токен хранится только в свойствах скрипта и не передаётся браузеру.
+ * @returns {string}
  */
-function movePreviousAttachmentToTrash_(value) {
-  const url = String(value || '');
-  const match = url.match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
+function getYandexDiskOAuthToken_() {
+  const token = String(PropertiesService.getScriptProperties().getProperty('YANDEX_DISK_OAUTH_TOKEN') || '').trim();
+  if (!token) throw new Error('Не настроен OAuth-токен Яндекс Диска в свойствах скрипта.');
+  return token;
+}
+
+/**
+ * Формирует понятную ошибку по HTTP-ответу Яндекс Диска.
+ * @param {GoogleAppsScript.URL_Fetch.HTTPResponse} response
+ * @param {string} action
+ * @returns {Error}
+ */
+function yandexDiskResponseError_(response, action) {
+  const status = response.getResponseCode();
+  let detail = '';
+  try {
+    const data = JSON.parse(response.getContentText());
+    detail = String(data.description || data.message || data.error_description || data.error || '');
+  } catch (_error) {}
+  return new Error('Яндекс Диск: ' + action + ' — ' + (detail || ('HTTP ' + status)) + '.');
+}
+
+/**
+ * Подготавливает безопасный компонент пути Яндекс Диска.
+ * @param {*} value
+ * @returns {string}
+ */
+function sanitizeYandexDiskPathPart_(value) {
+  const part = String(value || '')
+    .replace(/[\/\\|\u0000-\u001f]/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/[. ]+$/g, '')
+    .trim()
+    .slice(0, 200);
+  if (!part || part === '.' || part === '..') {
+    throw new Error('Не удалось сформировать имя файла или папки для Яндекс Диска.');
+  }
+  return part;
+}
+
+/**
+ * Создаёт папку приложения или пользовательскую папку на Яндекс Диске.
+ * Ответ 409 означает, что такая папка уже существует.
+ * @param {string} path
+ * @param {string} token
+ */
+function ensureYandexDiskFolder_(path, token) {
+  const url = 'https://cloud-api.yandex.net/v1/disk/resources?path=' + encodeURIComponent(path);
+  const response = UrlFetchApp.fetch(url, {
+    method: 'put',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  const status = response.getResponseCode();
+  if (status === 201 || status === 409) return;
+  throw yandexDiskResponseError_(response, 'создание папки');
+}
+
+/**
+ * Загружает резервную копию файла в папку приложения Яндекс Диска.
+ * @param {GoogleAppsScript.Base.Blob} blob
+ * @param {string} userFolderName
+ * @param {string} fileName
+ * @returns {string} Путь app:/..., который записывается в ячейку.
+ */
+function uploadAttachmentToYandexDisk_(blob, userFolderName, fileName, fileBytes) {
+  const token = getYandexDiskOAuthToken_();
+  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
+  const userFolder = sanitizeYandexDiskPathPart_(userFolderName);
+  const safeFileName = sanitizeYandexDiskPathPart_(fileName);
+  const userPath = rootPath + '/' + userFolder;
+  const filePath = userPath + '/' + safeFileName;
+
+  const rootCache = CacheService.getScriptCache();
+  const rootCacheKey = 'YANDEX_DISK_ROOT_' + Utilities.base64EncodeWebSafe(rootPath).replace(/=+$/g, '');
+  if (rootCache.get(rootCacheKey) !== '1') {
+    ensureYandexDiskFolder_(rootPath, token);
+    rootCache.put(rootCacheKey, '1', 21600);
+  }
+  const userFolderStartedAt = Date.now();
+  try {
+    ensureYandexDiskFolder_(userPath, token);
+  } catch (error) {
+    // Если корневая папка была удалена при действующем cache-маркере,
+    // один раз восстанавливаем её и повторяем создание папки пользователя.
+    if (rootCache.get(rootCacheKey) !== '1') throw error;
+    rootCache.remove(rootCacheKey);
+    ensureYandexDiskFolder_(rootPath, token);
+    rootCache.put(rootCacheKey, '1', 21600);
+    ensureYandexDiskFolder_(userPath, token);
+  }
+  logAttachmentStage_('UPLOAD', 'Проверка папки пользователя на Яндекс Диске', userFolderStartedAt);
+
+  // Сначала API выдаёт временный адрес для PUT-загрузки.
+  const linkUrl = 'https://cloud-api.yandex.net/v1/disk/resources/upload?path=' +
+    encodeURIComponent(filePath) + '&overwrite=true';
+  const uploadLinkStartedAt = Date.now();
+  const linkResponse = UrlFetchApp.fetch(linkUrl, {
+    method: 'get',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  logAttachmentStage_('UPLOAD', 'Получение временного адреса Яндекс Диска', uploadLinkStartedAt);
+  if (linkResponse.getResponseCode() !== 200) {
+    throw yandexDiskResponseError_(linkResponse, 'получение адреса загрузки');
+  }
+
+  let uploadInfo;
+  try {
+    uploadInfo = JSON.parse(linkResponse.getContentText());
+  } catch (_error) {
+    throw new Error('Яндекс Диск вернул некорректный адрес загрузки.');
+  }
+  if (!uploadInfo || !uploadInfo.href) {
+    throw new Error('Яндекс Диск не вернул адрес загрузки файла.');
+  }
+
+  const uploadBytesStartedAt = Date.now();
+  const uploadResponse = UrlFetchApp.fetch(uploadInfo.href, {
+    method: 'put',
+    contentType: blob.getContentType() || 'application/octet-stream',
+    payload: fileBytes || blob.getBytes(),
+    muteHttpExceptions: true,
+    timeoutSeconds: 300
+  });
+  logAttachmentStage_('UPLOAD', 'Передача файла на Яндекс Диск', uploadBytesStartedAt);
+  const uploadStatus = uploadResponse.getResponseCode();
+  if (uploadStatus === 201) return filePath;
+  if (uploadStatus !== 202) {
+    throw yandexDiskResponseError_(uploadResponse, 'загрузка резервной копии');
+  }
+
+  // При 202 Яндекс принял файл, но ещё не обязательно поместил его в папку.
+  // Проверяем появление файла, чтобы не записать неподтверждённую резервную копию.
+  const metadataUrl = 'https://cloud-api.yandex.net/v1/disk/resources?path=' + encodeURIComponent(filePath);
+  let lastMetadataStatus = 404;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    Utilities.sleep(400);
+    const metadataResponse = UrlFetchApp.fetch(metadataUrl, {
+      method: 'get',
+      headers: { Authorization: 'OAuth ' + token },
+      muteHttpExceptions: true
+    });
+    lastMetadataStatus = metadataResponse.getResponseCode();
+    if (lastMetadataStatus === 200) return filePath;
+    if (lastMetadataStatus !== 404 && lastMetadataStatus !== 429 && lastMetadataStatus !== 503) {
+      throw yandexDiskResponseError_(metadataResponse, 'проверка сохранения резервной копии');
+    }
+  }
+  throw new Error('Яндекс Диск принял файл, но не подтвердил его появление в хранилище (HTTP ' + lastMetadataStatus + ').');
+}
+
+/**
+ * Получает временную ссылку Яндекс Диска для прямого скачивания в браузере.
+ * Ссылка выдаётся API заново для каждого запроса, не сохраняется и не журналируется.
+ * @param {string} filePath
+ * @returns {{downloadUrl:string,fileName:string}}
+ */
+
+function getAttachmentFromYandexDisk_(filePath) {
+  const token = getYandexDiskOAuthToken_();
+  const url = 'https://cloud-api.yandex.net/v1/disk/resources/download?path=' + encodeURIComponent(filePath);
+  const linkResponse = UrlFetchApp.fetch(url, {
+    method: 'get',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  if (linkResponse.getResponseCode() !== 200) {
+    throw yandexDiskResponseError_(linkResponse, 'получение адреса скачивания');
+  }
+
+  let downloadInfo;
+  try {
+    downloadInfo = JSON.parse(linkResponse.getContentText());
+  } catch (_error) {
+    throw new Error('Яндекс Диск вернул некорректный адрес скачивания.');
+  }
+  if (!downloadInfo || !downloadInfo.href) {
+    throw new Error('Яндекс Диск не вернул адрес скачивания файла.');
+  }
+
+  const fileResponse = UrlFetchApp.fetch(downloadInfo.href, {
+    method: 'get',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true,
+    followRedirects: true,
+    timeoutSeconds: 300
+  });
+  if (fileResponse.getResponseCode() !== 200) {
+    throw yandexDiskResponseError_(fileResponse, 'скачивание файла');
+  }
+
+  let fileName = String(filePath).split('/').pop() || 'document';
+  try { fileName = decodeURIComponent(fileName); } catch (_error) {}
+  const blob = fileResponse.getBlob();
+  return {
+    fileName,
+    mimeType: blob.getContentType() || 'application/octet-stream',
+    base64: Utilities.base64Encode(fileResponse.getContent())
+  };
+}
+
+/**
+ * Удаляет прежнюю копию файла на Яндекс Диске в корзину.
+ * @param {string} filePath
+ */
+function moveYandexAttachmentToTrash_(filePath) {
+  const token = getYandexDiskOAuthToken_();
+  const url = 'https://cloud-api.yandex.net/v1/disk/resources?path=' + encodeURIComponent(filePath);
+  const response = UrlFetchApp.fetch(url, {
+    method: 'delete',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  const status = response.getResponseCode();
+  if (status === 204 || status === 202 || status === 200 || status === 404) return;
+  throw yandexDiskResponseError_(response, 'удаление прежней резервной копии');
+}
+
+/**
+ * Проверяет OAuth-токен и доступ к папке приложения.
+ * Запускается вручную из редактора Apps Script; файлы не загружает.
+ * @returns {{ok:boolean,folder:string}}
+ */
+function testYandexDiskConnection() {
+  const token = getYandexDiskOAuthToken_();
+  const rootPath = String(DOCUMENTS_CONFIG.yandexDisk.folderRoot || 'app:/Пользователи');
+  ensureYandexDiskFolder_(rootPath, token);
+  const rootCache = CacheService.getScriptCache();
+  const rootCacheKey = 'YANDEX_DISK_ROOT_' + Utilities.base64EncodeWebSafe(rootPath).replace(/=+$/g, '');
+  rootCache.put(rootCacheKey, '1', 21600);
+  const url = 'https://cloud-api.yandex.net/v1/disk/resources?path=' + encodeURIComponent('app:/');
+  const response = UrlFetchApp.fetch(url, {
+    method: 'get',
+    headers: { Authorization: 'OAuth ' + token },
+    muteHttpExceptions: true
+  });
+  if (response.getResponseCode() !== 200) {
+    throw yandexDiskResponseError_(response, 'проверка доступа к папке приложения');
+  }
+  Logger.log('Подключение к Яндекс Диску успешно. Папка: ' + rootPath);
+  return { ok: true, folder: rootPath };
+}
+
+/**
+ * Метки служебного блока в примечании FILE-ячейки.
+ * В примечании также остаётся обычная история изменений, созданная сайтом.
+ */
+const ATTACHMENT_STORAGE_NOTE_START = '[DBVv5_ATTACHMENT_STORAGE_V1]';
+const ATTACHMENT_STORAGE_NOTE_END = '[/DBVv5_ATTACHMENT_STORAGE_V1]';
+
+/** Извлекает машинные ссылки из служебного блока примечания. */
+function extractAttachmentStorageValueFromNote_(note) {
+  const text = String(note || '');
+  const start = text.indexOf(ATTACHMENT_STORAGE_NOTE_START);
+  if (start < 0) return '';
+  const contentStart = start + ATTACHMENT_STORAGE_NOTE_START.length;
+  const end = text.indexOf(ATTACHMENT_STORAGE_NOTE_END, contentStart);
+  if (end < 0) return '';
+  return text.slice(contentStart, end).trim();
+}
+
+/** Убирает только служебный блок ссылок, не затрагивая историю изменений в примечании. */
+function removeAttachmentStorageBlockFromNote_(note) {
+  const text = String(note || '');
+  const start = text.indexOf(ATTACHMENT_STORAGE_NOTE_START);
+  if (start < 0) return text.trim();
+  const contentStart = start + ATTACHMENT_STORAGE_NOTE_START.length;
+  const end = text.indexOf(ATTACHMENT_STORAGE_NOTE_END, contentStart);
+  if (end < 0) return text.trim();
+  const before = text.slice(0, start);
+  const after = text.slice(end + ATTACHMENT_STORAGE_NOTE_END.length);
+  return (before + '\n' + after).replace(/^\s+|\s+$/g, '').replace(/\n{3,}/g, '\n\n');
+}
+
+/**
+ * Быстро находит строку пользователя для операций с файлами.
+ * Номер строки из браузера используется только как подсказка и обязательно
+ * перепроверяется по ФИО, дате рождения и СНИЛС; при устаревании выполняется
+ * прежний полный поиск по таблице.
+ * @returns {{rowIndex:number,row:Array<*>}|null}
+ */
+function findAuthenticatedAttachmentRow_(sheet, header, lastRow, lastCol, login, password, snils, preferredRowIndex) {
+  const authCols = getAuthColumnIndexes(header);
+  const snilsCol = getSnilsColumnIndex(header);
+  const normalizedLogin = normalizeLogin(login);
+  const expectedPassword = String(password || '').trim();
+  const normalizedSnils = normalizeSnils(snils);
+  const matches = row => {
+    if (!row || normalizeLogin(row[authCols.loginCol]) !== normalizedLogin) return false;
+    if (formatAuthPasswordValue_(row[authCols.passCol]).trim() !== expectedPassword) return false;
+    const rowSnils = snilsCol >= 0 ? normalizeSnils(row[snilsCol]) : '';
+    return !rowSnils || rowSnils === normalizedSnils;
+  };
+
+  const hintedRow = Number(preferredRowIndex);
+  if (Number.isInteger(hintedRow) && hintedRow >= 2 && hintedRow <= lastRow) {
+    const row = sheet.getRange(hintedRow, 1, 1, lastCol).getValues()[0];
+    if (matches(row)) return { rowIndex: hintedRow, row };
+  }
+
+  const { logins, passwords, snilsValues } = loadAuthColumns(sheet, lastRow - 1, authCols, snilsCol);
+  for (let i = 0; i < lastRow - 1; i++) {
+    if (normalizeLogin(logins[i][0]) !== normalizedLogin) continue;
+    if (formatAuthPasswordValue_(passwords[i][0]).trim() !== expectedPassword) continue;
+    const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
+    if (rowSnils && rowSnils !== normalizedSnils) continue;
+    const rowIndex = i + 2;
+    const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
+    if (matches(row)) return { rowIndex, row };
+  }
+  return null;
+}
+
+/** Читает адреса из примечания нового формата либо из старого значения ячейки. */
+function getAttachmentStorageValueFromParts_(cellValue, note) {
+  return extractAttachmentStorageValueFromNote_(note) || formatCellValue(cellValue).trim();
+}
+
+/** Возвращает адреса хранения файла с учётом примечания ячейки. */
+function getAttachmentStorageValueFromCell_(cell) {
+  if (!cell) return '';
+  return getAttachmentStorageValueFromParts_(cell.getValue(), cell.getNote());
+}
+
+/**
+ * Формирует примечание FILE-ячейки без отдельной записи в таблицу.
+ * Запись истории «С: ...» строится тем же помощником, что и обычные изменения.
+ */
+function buildAttachmentStorageNote_(cell, storageValue, historyTimestamp) {
+  const previousAuditNote = removeAttachmentStorageBlockFromNote_(cell.getNote());
+  const auditNote = buildSiteEditNote_(previousAuditNote, historyTimestamp, storageValue);
+  return ATTACHMENT_STORAGE_NOTE_START + '\n' +
+    storageValue + '\n' +
+    ATTACHMENT_STORAGE_NOTE_END + '\n' +
+    auditNote;
+}
+
+/**
+ * Сохраняет адреса хранения в примечании и обычную ссылку с именем файла.
+ * Специальные файловые чипы Google Таблиц не используются.
+ * @returns {boolean}
+ */
+function saveAttachmentStorageCell_(sheet, rowIndex, columnIndex, storageValue, historyTimestamp, fileName) {
+  const storage = parseAttachmentStorageValue_(storageValue);
+  if (!storage.googleUrl) throw new Error('Для прикреплённого файла отсутствует ссылка Google Drive.');
+  const cell = sheet.getRange(rowIndex, columnIndex);
+  const note = buildAttachmentStorageNote_(cell, storageValue, historyTimestamp);
+  const linkText = String(fileName || 'Открыть файл');
+  const linkValue = SpreadsheetApp.newRichTextValue()
+    .setText(linkText)
+    .setLinkUrl(storage.googleUrl)
+    .build();
+
+  cell.setRichTextValue(linkValue);
+  cell.setNote(note);
+  return true;
+}
+
+/**
+ * Разбирает поле FILE, поддерживая прежние ячейки с одной ссылкой Google.
+ * Формат прежних составных записей: YANDEX:<app-путь>||GOOGLE:<ссылка>.
+ * @param {*} value
+ * @returns {{yandexPath:string,googleUrl:string}}
+ */
+function parseAttachmentStorageValue_(value) {
+  const raw = String(value || '').trim();
+  const result = { yandexPath: '', googleUrl: '' };
+  if (!raw) return result;
+
+  raw.split('||').forEach(part => {
+    const item = String(part || '').trim();
+    if (item.indexOf('YANDEX:') === 0) {
+      result.yandexPath = item.slice('YANDEX:'.length).trim();
+    } else if (item.indexOf('GOOGLE:') === 0) {
+      result.googleUrl = item.slice('GOOGLE:'.length).trim();
+    } else if (!result.googleUrl && /drive\.google\.com/i.test(item)) {
+      // Совместимость с прежним форматом, где в ячейке лежал только URL.
+      result.googleUrl = item;
+    }
+  });
+  return result;
+}
+
+/**
+ * Собирает значение одной ячейки из двух независимых адресов хранения.
+ * @param {string} yandexPath
+ * @param {string} googleUrl
+ * @returns {string}
+ */
+function buildAttachmentStorageValue_(yandexPath, googleUrl) {
+  const parts = [];
+  if (yandexPath) parts.push('YANDEX:' + yandexPath);
+  if (googleUrl) parts.push('GOOGLE:' + googleUrl);
+  return parts.join('||');
+}
+
+/**
+ * Удаляет прежние копии вложения после успешной записи новых ссылок.
+ * Старую копию Яндекса сохраняем, если новая резервная копия не создана.
+ * @param {*} value
+ * @param {{deleteYandex?:boolean,keepYandexPath?:string}} [options]
+ */
+function movePreviousAttachmentToTrash_(value, options = {}) {
+  const refs = parseAttachmentStorageValue_(value);
+  if (refs.yandexPath &&
+      options.deleteYandex !== false &&
+      refs.yandexPath !== String(options.keepYandexPath || '')) {
+    try {
+      moveYandexAttachmentToTrash_(refs.yandexPath);
+    } catch (error) {
+      Logger.log('Не удалось переместить прежнюю копию Яндекс Диска в корзину: ' + error.message);
+    }
+  }
+
+  const match = String(refs.googleUrl || '').match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
   if (!match) return;
   try {
     DriveApp.getFileById(match[1]).setTrashed(true);
   } catch (error) {
     // Старый файл уже мог быть удалён или быть недоступным; новый файл остаётся валидным.
-    Logger.log(`Не удалось переместить прежнее вложение в корзину: ${error.message}`);
+    Logger.log('Не удалось переместить прежнее вложение Google Диска в корзину: ' + error.message);
+  }
+}
+
+
+/**
+ * Загружает основной файл в Google Drive и пытается создать резервную копию на Яндекс Диске.
+ * В ячейке хранится единая запись с двумя адресами; ошибка Яндекса не отменяет Google-загрузку.
+ * @param {{login:string,password:string,snils:string,adminAccessToken?:string,columnName:string,attachmentFile:GoogleAppsScript.Base.Blob}} formData
+ * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean},yandexBackupOk:boolean,yandexBackupError?:string}}
+ */
+/**
+ * Создаёт короткий ключ для идемпотентной загрузки вложения.
+ * Идентификатор генерируется браузером для одной выбранной операции.
+ */
+function getAttachmentUploadRequestCacheKey_(requestId, login, password, snils) {
+  const id = String(requestId || '').trim();
+  const normalizedLogin = normalizeLogin(login);
+  const normalizedPassword = String(password || '').trim();
+  const normalizedSnils = normalizeSnils(snils);
+  if (!/^[a-z0-9_-]{12,100}$/i.test(id) || !normalizedLogin || !normalizedPassword) return '';
+
+  const ownerHash = Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(
+      Utilities.DigestAlgorithm.SHA_256,
+      normalizedLogin + '\u001f' + normalizedPassword + '\u001f' + normalizedSnils
+    )
+  ).replace(/=+$/g, '');
+
+  return 'ATTACH_UPLOAD_' + ownerHash + '_' + id;
+}
+
+/**
+ * Резервирует идентификатор загрузки. Повторный запрос с тем же ID
+ * не запускает второе сохранение, пока первая операция выполняется.
+ */
+function beginAttachmentUploadRequest_(requestId, login, password, snils) {
+  const key = getAttachmentUploadRequestCacheKey_(requestId, login, password, snils);
+  if (!key) throw new Error('Не удалось определить идентификатор загрузки.');
+
+  const cache = CacheService.getScriptCache();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const raw = cache.get(key);
+    if (raw) {
+      try {
+        const saved = JSON.parse(raw);
+        if (saved.status === 'complete') return { status: 'complete', result: saved.result };
+        if (saved.status === 'failed') return { status: 'failed', message: saved.message };
+        if (saved.status === 'pending') return { status: 'pending' };
+      } catch (_error) {
+        cache.remove(key);
+      }
+    }
+
+    cache.put(key, JSON.stringify({
+      status: 'pending',
+      startedAt: Date.now(),
+      copies: 0
+    }), 420);
+    return { status: 'started', key };
+  } finally {
+    lock.releaseLock();
   }
 }
 
 /**
- * Загружает файл для FILE-поля и сохраняет его URL в той же ячейке.
- * Это делает состояние файла частью данных строки; обычное текстовое
- * сохранение после загрузки не требуется.
- * @param {{login:string,password:string,snils:string,columnName:string,attachmentFile:GoogleAppsScript.Base.Blob}} formData
- * @returns {{ok:boolean,fileName:string,fileState:{hasFile:boolean}}}
+ * Возвращает состояние загрузки без повторной передачи файла в Apps Script.
+ * @returns {{status:'missing'|'pending'|'complete'|'failed',result?:Object,message?:string}}
+ */
+function getAttachmentUploadRequestStatus(requestId, login, password, snils) {
+  if (!findAuthenticatedResultRowForAccess_(login, password, snils)) {
+    throw new Error('Для проверки состояния загрузки необходимо подтвердить вход.');
+  }
+
+  const key = getAttachmentUploadRequestCacheKey_(requestId, login, password, snils);
+  if (!key) return { status: 'missing' };
+
+  const cache = CacheService.getScriptCache();
+  const raw = cache.get(key);
+  if (!raw) return { status: 'missing' };
+
+  try {
+    const saved = JSON.parse(raw);
+    if (saved.status === 'complete') return { status: 'complete', result: saved.result };
+    if (saved.status === 'failed') return {
+      status: 'failed',
+      message: saved.message || 'Не удалось сохранить файл.',
+      copies: Number(saved.copies) || 0
+    };
+    if (saved.status === 'pending') return {
+      status: 'pending',
+      copies: Number(saved.copies) || 0
+    };
+  } catch (_error) {
+    cache.remove(key);
+  }
+  return { status: 'missing' };
+}
+
+/**
+ * Обновляет число подтверждённых копий во время загрузки.
+ * Ошибка кэширования не должна прерывать само сохранение файла.
+ */
+function updateAttachmentUploadCopies_(requestId, copies, login, password, snils) {
+  const key = getAttachmentUploadRequestCacheKey_(requestId, login, password, snils);
+  if (!key) return;
+  try {
+    const cache = CacheService.getScriptCache();
+    const raw = cache.get(key);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.status !== 'pending') return;
+    saved.copies = Math.max(Number(saved.copies) || 0, Math.min(2, Math.max(0, Number(copies) || 0)));
+    cache.put(key, JSON.stringify(saved), 420);
+  } catch (error) {
+    Logger.log('Не удалось обновить состояние копий вложения: ' + error.message);
+  }
+}
+
+/**
+ * Выполняет одну операцию загрузки. Повтор с тем же requestId либо вернёт
+ * готовый результат первой операции, либо сообщит, что она ещё выполняется.
  */
 function uploadDocumentAttachment(formData) {
   const payload = formData || {};
+  if (!findAuthenticatedResultRowForAccess_(payload.login, payload.password, payload.snils)) {
+    throw new Error('Для загрузки файла необходимо подтвердить вход.');
+  }
+
+  const requestId = String(payload.uploadRequestId || '').trim();
+
+  // Совместимость с вызовами старого интерфейса без идентификатора операции.
+  if (!requestId) return uploadDocumentAttachmentInternal_(payload);
+
+  const request = beginAttachmentUploadRequest_(requestId, payload.login, payload.password, payload.snils);
+  if (request.status === 'complete') return request.result;
+  if (request.status === 'pending') return { pending: true };
+  if (request.status === 'failed') throw new Error(request.message || 'Не удалось сохранить файл.');
+
+  const cache = CacheService.getScriptCache();
+  try {
+    const result = uploadDocumentAttachmentInternal_(payload);
+    try {
+      cache.put(request.key, JSON.stringify({ status: 'complete', result }), 21600);
+    } catch (cacheError) {
+      Logger.log('Не удалось сохранить результат идентификатора загрузки: ' + cacheError.message);
+    }
+    return result;
+  } catch (error) {
+    let confirmedCopies = 0;
+    try {
+      const currentState = cache.get(request.key);
+      if (currentState) confirmedCopies = Number(JSON.parse(currentState).copies) || 0;
+    } catch (_stateError) {}
+    try {
+      cache.put(request.key, JSON.stringify({
+        status: 'failed',
+        message: String(error && error.message || error || 'Не удалось сохранить файл.'),
+        copies: confirmedCopies
+      }), 21600);
+    } catch (cacheError) {
+      Logger.log('Не удалось сохранить ошибку идентификатора загрузки: ' + cacheError.message);
+    }
+    throw error;
+  }
+}
+
+function uploadDocumentAttachmentInternal_(formData) {
+  const totalStartedAt = Date.now();
+  const payload = formData || {};
   const columnName = String(payload.columnName || '');
-  const fieldConfig = EDIT_CONFIG.fields[columnName];
-  if (!fieldConfig || fieldConfig.rule !== 'FILE' || fieldConfig.editable !== true) {
+  const fieldConfig = getDocumentFieldConfig_(columnName);
+  if (!fieldConfig || fieldConfig.rule !== 'FILE' || !canEditDocumentField_(fieldConfig, payload.adminAccessToken)) {
     throw new Error('Для этого поля прикрепление файла не настроено.');
   }
 
   const file = payload.attachmentFile;
-  if (!file || typeof file.getBytes !== 'function' || !file.getBytes().length) {
-    throw new Error('Выберите файл для загрузки.');
-  }
+  if (!file || typeof file.getBytes !== 'function') throw new Error('Выберите файл для загрузки.');
+  const fileBytes = file.getBytes();
+  if (!fileBytes.length) throw new Error('Выберите файл для загрузки.');
+  Logger.log(`[ATTACHMENT][UPLOAD] Размер файла: ${fileBytes.length} байт`);
 
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
@@ -1493,39 +2773,84 @@ function uploadDocumentAttachment(formData) {
   const targetCol = header.indexOf(columnName);
   if (targetCol === -1) throw new Error('Колонка не найдена.');
 
-  const authCols = getAuthColumnIndexes(header);
-  const snilsCol = getSnilsColumnIndex(header);
-  const rowCount = lastRow - 1;
-  const { logins, passwords, snilsValues } = loadAuthColumns(sheet, rowCount, authCols, snilsCol);
-  const normalizedLogin = normalizeLogin(payload.login);
-  const password = String(payload.password || '').trim();
-  const normalizedSnils = normalizeSnils(payload.snils);
+  const rowSearchStartedAt = Date.now();
+  const authenticatedRow = findAuthenticatedAttachmentRow_(
+    sheet, header, lastRow, lastCol,
+    payload.login, payload.password, payload.snils, payload.sourceRowIndex
+  );
+  logAttachmentStage_('UPLOAD', 'Проверка пользователя и получение строки таблицы', rowSearchStartedAt);
+  if (!authenticatedRow) throw new Error('Не удалось подтвердить пользователя для загрузки файла.');
 
-  for (let i = 0; i < rowCount; i++) {
-    if (normalizeLogin(logins[i][0]) !== normalizedLogin || formatAuthPasswordValue_(passwords[i][0]).trim() !== password) continue;
-    const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
-    if (rowSnils && rowSnils !== normalizedSnils) continue;
-
-    const row = sheet.getRange(i + 2, 1, 1, lastCol).getValues()[0];
+  const rowIndex = authenticatedRow.rowIndex;
+  const row = authenticatedRow.row;
+    const targetCell = sheet.getRange(rowIndex, targetCol + 1);
+    const previousStorageValue = getAttachmentStorageValueFromCell_(targetCell);
     const folderName = renderAttachmentTemplate_(DOCUMENTS_CONFIG.userFolder, header, row);
-    const fileTemplate = DOCUMENTS_CONFIG.files[columnName];
-    if (!fileTemplate) throw new Error(`Для FILE-поля «${columnName}» не настроен шаблон имени.`);
+    const fileTemplate = fieldConfig.file;
+    if (!fileTemplate || typeof fileTemplate.template !== 'string' || !fileTemplate.template) {
+      throw new Error('Для FILE-поля «' + columnName + '» не настроен шаблон имени.');
+    }
 
     const fileBaseName = renderAttachmentTemplate_(fileTemplate, header, row);
     const extension = getFileExtension_(file.getName());
+    const finalFileName = fileBaseName + extension;
+    const googleFolderStartedAt = Date.now();
     const destinationFolder = getOrCreateUserAttachmentsFolder_(
       DriveApp.getFolderById(extractGoogleResourceId_(DOCUMENTS_CONFIG.attachmentsFolderUrl)),
       folderName
     );
-    const uploadedFile = destinationFolder.createFile(file).setName(`${fileBaseName}${extension}`);
-    movePreviousAttachmentToTrash_(row[targetCol]);
-    const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, `${CONFIG.DATE_FORMAT} HH:mm:ss`);
-    setValueWithSiteEditNote_(sheet.getRange(i + 2, targetCol + 1), uploadedFile.getUrl(), historyTimestamp);
-    return { ok: true, fileName: uploadedFile.getName(), fileState: { hasFile: true } };
-  }
+    logAttachmentStage_('UPLOAD', 'Поиск папки пользователя на Google Диске', googleFolderStartedAt);
 
-  throw new Error('Не удалось подтвердить пользователя для загрузки файла.');
+    // Google остаётся основной копией: пока она не создана, ячейка и старая копия не меняются.
+    const googleStartedAt = Date.now();
+    // Имя задаём Blob до создания файла, чтобы не выполнять отдельное переименование на Drive.
+    file.setName(finalFileName);
+    const uploadedGoogleFile = destinationFolder.createFile(file);
+    const googleUrl = uploadedGoogleFile.getUrl();
+    updateAttachmentUploadCopies_(payload.uploadRequestId, 1, payload.login, payload.password, payload.snils);
+    logAttachmentStage_('UPLOAD', 'Сохранение на Google Диск', googleStartedAt);
+
+    let yandexPath = '';
+    let yandexBackupError = '';
+    try {
+      // Используем то же имя, что и для документа: Яндекс Диск перезаписывает прежнюю копию.
+      // Если запись нового пути в таблицу не удастся, прежний путь всё равно будет указывать на актуальный файл.
+      const yandexStartedAt = Date.now();
+      yandexPath = uploadAttachmentToYandexDisk_(file, folderName, finalFileName, fileBytes);
+      if (yandexPath) updateAttachmentUploadCopies_(payload.uploadRequestId, 2, payload.login, payload.password, payload.snils);
+      logAttachmentStage_('UPLOAD', 'Сохранение на Яндекс Диск', yandexStartedAt);
+    } catch (error) {
+      yandexBackupError = String(error && error.message || error || 'Неизвестная ошибка Яндекс Диска');
+      Logger.log('Резервная копия вложения на Яндекс Диске не создана: ' + yandexBackupError);
+    }
+
+    const newStorageValue = buildAttachmentStorageValue_(yandexPath, googleUrl);
+    const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, CONFIG.DATE_FORMAT + ' HH:mm:ss');
+    const tableStartedAt = Date.now();
+    saveAttachmentStorageCell_(
+      sheet, rowIndex, targetCol + 1, newStorageValue, historyTimestamp, uploadedGoogleFile.getName()
+    );
+    logAttachmentStage_('UPLOAD', 'Запись адресов и ссылки в таблицу', tableStartedAt);
+
+    // Удаляем предыдущие копии только после того, как новая запись сохранена.
+    // Если Яндекс не создал новую копию, старую резервную копию не трогаем.
+    const cleanupStartedAt = Date.now();
+    movePreviousAttachmentToTrash_(previousStorageValue, {
+      deleteYandex: Boolean(yandexPath),
+      keepYandexPath: yandexPath
+    });
+    logAttachmentStage_('UPLOAD', 'Удаление прежних копий', cleanupStartedAt);
+
+    logAttachmentStage_('UPLOAD', 'Общая длительность загрузки файла', totalStartedAt);
+    return {
+      ok: true,
+      fileName: uploadedGoogleFile.getName(),
+      fileState: { hasFile: true },
+      yandexBackupOk: Boolean(yandexPath),
+      yandexBackupError: yandexBackupError
+    };
 }
+
 
 /**
  * Однократно отзывает общий доступ по ссылке у уже загруженных FILE-вложений.
@@ -1537,15 +2862,26 @@ function revokeExistingAttachmentLinkSharing() {
   if (!sheet || sheet.getLastRow() < 2 || sheet.getLastColumn() < 1) return { checked: 0, revoked: 0, errors: 0 };
   const lastCol = sheet.getLastColumn();
   const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
-  const fileColumns = header.map((name, index) => EDIT_CONFIG.fields[name]?.rule === 'FILE' ? index : -1).filter(index => index >= 0);
-  const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, lastCol).getValues();
+  const fileColumns = header.map((name, index) => getDocumentFieldConfig_(name)?.rule === 'FILE' ? index : -1).filter(index => index >= 0);
+  const dataRange = sheet.getRange(2, 1, sheet.getLastRow() - 1, lastCol);
+  const values = dataRange.getValues();
+  const notes = dataRange.getNotes();
   const result = { checked: 0, revoked: 0, errors: 0 };
-  values.forEach(row => fileColumns.forEach(columnIndex => {
-    const match = formatCellValue(row[columnIndex]).match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
-    if (!match) return;
+
+  values.forEach((row, rowOffset) => fileColumns.forEach(columnIndex => {
+    const storageValue = getAttachmentStorageValueFromParts_(row[columnIndex], notes[rowOffset][columnIndex]);
+    const storage = parseAttachmentStorageValue_(storageValue);
+    let fileId = '';
+    try {
+      if (storage.googleUrl) fileId = extractGoogleResourceId_(storage.googleUrl);
+    } catch (_error) {
+      return;
+    }
+    if (!fileId) return;
+
     result.checked++;
     try {
-      DriveApp.getFileById(match[1]).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+      DriveApp.getFileById(fileId).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
       result.revoked++;
     } catch (error) {
       result.errors++;
@@ -1557,15 +2893,16 @@ function revokeExistingAttachmentLinkSharing() {
 
 /**
  * Возвращает содержимое прикреплённого файла только после проверки пользователя.
- * URL Drive не передаётся браузеру, поэтому доступ по ссылке не требуется.
+ * Сначала пробует Яндекс Диск; при ошибке автоматически использует Google Drive.
  * @param {string} login
  * @param {string} password
  * @param {string} snils
  * @param {string} columnName
- * @returns {{fileName:string,mimeType:string,base64:string}}
+ * @param {number|string} [sourceRowIndex] Номер строки из ответа авторизации; используется только после повторной проверки реквизитов.
+ * @returns {{fileName:string,mimeType:string,base64:string,storageSource:'yandex'|'google'}}
  */
 function getDocumentAttachmentContent(login, password, snils, columnName) {
-  const fieldConfig = EDIT_CONFIG.fields[String(columnName || '')];
+  const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'FILE') throw new Error('Для этого поля нет прикреплённого файла.');
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
@@ -1584,25 +2921,76 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
     if (normalizeLogin(logins[i][0]) !== normalizedLogin || formatAuthPasswordValue_(passwords[i][0]).trim() !== String(password || '').trim()) continue;
     const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
     if (rowSnils && rowSnils !== normalizedSnils) continue;
-    const fileUrl = formatCellValue(sheet.getRange(i + 2, targetCol + 1).getValue()).trim();
-    const match = fileUrl.match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
-    if (!match) throw new Error('Прикреплённый файл не найден.');
-    const file = DriveApp.getFileById(match[1]);
-    const blob = file.getBlob();
-    return { fileName: file.getName(), mimeType: blob.getContentType(), base64: Utilities.base64Encode(blob.getBytes()) };
+
+    const attachmentCell = sheet.getRange(i + 2, targetCol + 1);
+    const storageValue = getAttachmentStorageValueFromCell_(attachmentCell);
+    const storage = parseAttachmentStorageValue_(storageValue);
+    let yandexError = null;
+    if (storage.yandexPath) {
+      try {
+        return getAttachmentFromYandexDisk_(storage.yandexPath);
+      } catch (error) {
+        yandexError = error;
+        Logger.log('Не удалось открыть вложение с Яндекс Диска; выполняется переход к Google Drive: ' + error.message);
+      }
+    }
+
+    let googleError = null;
+    if (storage.googleUrl) {
+      const match = storage.googleUrl.match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
+      if (match) {
+        try {
+          const file = DriveApp.getFileById(match[1]);
+          const blob = file.getBlob();
+          return {
+            fileName: file.getName(),
+            mimeType: blob.getContentType() || 'application/octet-stream',
+            base64: Utilities.base64Encode(blob.getBytes())
+          };
+        } catch (error) {
+          googleError = error;
+          Logger.log('Не удалось открыть резервную копию Google Drive: ' + error.message);
+        }
+      } else {
+        googleError = new Error('Ссылка Google Drive в ячейке имеет неверный формат.');
+      }
+    }
+
+    if (yandexError || googleError) {
+      throw new Error(
+        'Не удалось открыть файл ни с Яндекс Диска, ни с Google Диска. ' +
+        'Яндекс: ' + (yandexError ? yandexError.message : 'ссылка отсутствует') +
+        '; Google: ' + (googleError ? googleError.message : 'ссылка отсутствует')
+      );
+    }
+    throw new Error('Прикреплённый файл не найден.');
   }
   throw new Error('Не удалось подтвердить пользователя для открытия файла.');
 }
 
+
 /**
  * Возвращает уникальные варианты подсказок для настроенного поля.
  * Источник данных определяется конфигурацией конкретного поля, а не клиентом.
+ * Доступ разрешается только после повторной проверки реквизитов входа.
+ * @param {string} login Подтверждаемое ФИО.
+ * @param {string} password Дата рождения.
+ * @param {string} snils СНИЛС, если он указан в карточке.
  * @param {string} columnName Заголовок редактируемого столбца.
+ * @param {string} [adminAccessToken] Подписанный сервером административный пропуск.
  * @returns {string[]}
  */
-function getFieldSuggestions(columnName) {
-  const fieldConfig = EDIT_CONFIG.fields[String(columnName || '')];
+
+function getFieldSuggestions(login, password, snils, columnName, adminAccessToken = '') {
+  if (!findAuthenticatedResultRowForAccess_(login, password, snils)) {
+    throw new Error('Для загрузки подсказок необходимо выполнить вход.');
+  }
+
+  const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'SUGGEST_TEXT') return [];
+  if (fieldConfig.editable === 'admin' && !verifyAdminAccessToken_(adminAccessToken)) {
+    throw new Error('Нет административного права для получения подсказок этого поля.');
+  }
 
   const suggestions = fieldConfig.suggestions;
   if (!suggestions || typeof suggestions !== 'object') return [];
