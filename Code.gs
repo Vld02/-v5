@@ -57,20 +57,22 @@ function getClientConfigScript() {
   const clientConfig = buildPublicClientConfig_().client;
   const safeJson = JSON.stringify(clientConfig)
     .replace(/</g, '\\u003c')
-    .replace(/\\u2028/g, '\\\\u2028')
-    .replace(/\\u2029/g, '\\\\u2029');
-  return `window.CLIENT_CONFIG = ${safeJson};`;
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  return \`window.CLIENT_CONFIG = \${safeJson};\`;
 }
 
 /**
  * Отдаёт публичную конфигурацию статической оболочке через JSONP.
- * Маршрут не требует авторизации и не возвращает идентификаторы таблиц/папок,
- * реквизиты пользователей, административные токены или серверные секреты.
+ * Маршрут не требует авторизации и не возвращает идентификаторы основной таблицы
+ * документов и папки вложений, реквизиты пользователей, административные токены
+ * или серверные секреты. Ссылка таблицы тренировок оставлена как действующая
+ * пользовательская ссылка, которую старая страница уже передавала браузеру.
  * @param {string} callback
  * @returns {GoogleAppsScript.Content.TextOutput}
  */
 function createPublicClientConfigJsonpOutput_(callback) {
-  if (!/^window\\.__DBV5_PUBLIC_CONFIG_[A-Za-z0-9_]+$/.test(String(callback || ''))) {
+  if (!/^window\.__DBV5_PUBLIC_CONFIG_[A-Za-z0-9_]+$/.test(String(callback || ''))) {
     return ContentService
       .createTextOutput('/* Invalid public-config callback */')
       .setMimeType(ContentService.MimeType.JAVASCRIPT);
@@ -88,11 +90,11 @@ function createPublicClientConfigJsonpOutput_(callback) {
 
   const json = JSON.stringify(payload)
     .replace(/</g, '\\u003c')
-    .replace(/\\u2028/g, '\\\\u2028')
-    .replace(/\\u2029/g, '\\\\u2029');
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 
   return ContentService
-    .createTextOutput(`${callback}(${json});`)
+    .createTextOutput(\`\${callback}(\${json});\`)
     .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
