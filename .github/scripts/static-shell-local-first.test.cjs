@@ -146,6 +146,7 @@ function createServiceWorkerEnvironment() {
   const cachedAssets = [];
   const fetchedUrls = [];
   const deletedCaches = [];
+  const matchedCacheUrls = [];
   let existingCaches = [];
   let clientsClaimed = false;
   const cache = {
@@ -178,7 +179,10 @@ function createServiceWorkerEnvironment() {
     Promise,
     caches: {
       open: () => Promise.resolve(cache),
-      match: () => Promise.resolve(null),
+      match: url => {
+        matchedCacheUrls.push(typeof url === 'string' ? url : url.url);
+        return Promise.resolve({ cached: true });
+      },
       keys: () => Promise.resolve(existingCaches.slice()),
       delete: key => {
         deletedCaches.push(key);
@@ -199,6 +203,7 @@ function createServiceWorkerEnvironment() {
     cachedAssets,
     fetchedUrls,
     deletedCaches,
+    matchedCacheUrls,
     get clientsClaimed() { return clientsClaimed; },
     async install() {
       const waits = [];
@@ -267,6 +272,10 @@ test('service worker caches only the exact static shell files', async () => {
 
   assert.equal(trailingSlashNavigationHandled, true);
   assert.equal(indexNavigationHandled, true);
+  assert.ok(
+    env.matchedCacheUrls.includes('https://vld02.github.io/-v5/static-shell/index.html'),
+    'navigation must read the precached index.html regardless of the address format'
+  );
   assert.equal(queryNavigationHandled, true, 'query navigation must still load the cached shell without caching the query URL');
   assert.equal(shellAssetHandled, true);
   assert.equal(unknownSameOriginHandled, false);
