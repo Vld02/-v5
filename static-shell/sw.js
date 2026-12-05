@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dbv5-static-shell-v5';
+const CACHE_NAME = 'dbv5-static-shell-v6';
 const SHELL_URLS = [
   './',
   './index.html',
