@@ -153,8 +153,16 @@
 
   .item { display: flex; border: 0.05rem solid #d8d8d8; border-top: none; min-height: 2.2rem; }
   .item:first-of-type { border-top: 0.05rem solid #d8d8d8; }
-  .item-title { font-weight: bold; width: 45%; padding: var(--space-sm); background:#f7f7f7; border-right:0.05rem solid #d8d8d8; display:flex; align-items:center; }
-  .item-title-text { max-width:100%; box-sizing:border-box; }
+  .item-title { font-weight: bold; width: 45%; padding: var(--space-sm); background:#f7f7f7; border-right:0.05rem solid #d8d8d8; display:flex; align-items:center; justify-content:space-between; gap:var(--space-xs); }
+  .item-title-text { flex:1 1 auto; min-width:0; max-width:100%; box-sizing:border-box; overflow-wrap:anywhere; }
+  .document-template-link { display:inline-flex; align-items:center; margin-left:0.45em; color:var(--primary); font-size:0.82em; font-weight:600; text-decoration:none; white-space:nowrap; }
+  .document-template-link:hover { text-decoration:underline; }
+  .document-template-link:focus-visible { outline:2px solid var(--primary); outline-offset:2px; border-radius:2px; }
+  .cell-title-help-actions { display:flex; align-items:center; flex:0 0 auto; opacity:0; visibility:hidden; pointer-events:none; transition:opacity .16s ease, visibility .16s ease; }
+  .item.is-actions-active .cell-title-help-actions,
+  .item-title:focus-visible .cell-title-help-actions,
+  .item-title:focus-within .cell-title-help-actions { opacity:1; visibility:visible; pointer-events:auto; }
+  .supports-hover .item:hover .cell-title-help-actions { opacity:1; visibility:visible; pointer-events:auto; }
   .item-value { width: 55%; padding: var(--space-sm); position: relative; min-height: 2.2rem; }
   .document-section { margin-top:1rem; }
   .document-section-header {
@@ -193,10 +201,10 @@
   .cell-edit-shell { position:relative; min-height:2rem; }
   .cell-edit-actions { position:absolute; right:0.5rem; bottom:0.35rem; display:flex; align-items:center; gap:var(--space-xs); }
   .cell-view-actions { opacity:0; visibility:hidden; pointer-events:none; transition:opacity .16s ease, visibility .16s ease; }
-  .item-value.is-actions-active .cell-view-actions,
+  .item.is-actions-active .cell-view-actions,
   .cell-edit-shell:focus-visible .cell-view-actions,
   .cell-edit-shell:focus-within .cell-view-actions { opacity:1; visibility:visible; pointer-events:auto; }
-  .supports-hover .item-value:hover .cell-view-actions { opacity:1; visibility:visible; pointer-events:auto; }
+  .supports-hover .item:hover .cell-view-actions { opacity:1; visibility:visible; pointer-events:auto; }
   .cell-edit-btn { width:1.55rem; height:1.55rem; min-width:1.55rem; min-height:1.55rem; max-width:1.55rem; max-height:1.55rem; flex:0 0 1.55rem; padding:0; display:inline-flex; align-items:center; justify-content:center; overflow:visible; color:inherit; line-height:1; }
   .file-status { display:inline-flex; align-items:center; gap:0.35rem; color:#5f6368; }
   .file-status.has-file { color:#137333; }
@@ -220,12 +228,112 @@
   .cell-edit-inline { padding-right:calc(3.1rem + var(--space-xs)); }
   .cell-value-input:focus { border-color:#8ab4f8; box-shadow:0 0 0 0.1rem rgba(138,180,248,0.2); }
   .cell-edit-help { position:relative; }
-  .cell-help-popover { position:absolute; right:calc(100% + var(--space-xs)); top:0; z-index:80; width:max-content; max-width:min(16rem, 70vw); padding:0.45rem 0.55rem; border:0.05rem solid var(--border); border-radius:var(--radius-sm); background:#fff; box-shadow:0 0.3rem 0.8rem rgba(0,0,0,0.12); font-size:0.85rem; line-height:1.25; opacity:0; visibility:hidden; pointer-events:none; }
-  .cell-edit-help:hover .cell-help-popover, .cell-edit-help:focus-within .cell-help-popover, .cell-edit-help.is-pinned .cell-help-popover { opacity:1; visibility:visible; pointer-events:auto; }
-  .cell-suggest-list { position:absolute; left:0; right:0; top:calc(100% - 0.05rem); z-index:40; margin-top:0; background:#fff; border:0.05rem solid #c5c5c5; border-top:none; border-radius:0 0 0.4rem 0.4rem; box-shadow:0 0.3rem 0.8rem rgba(0,0,0,0.12); max-height:12rem; overflow:auto; }
-  .cell-suggest-item { padding:0.35rem 0.5rem; cursor:pointer; border-bottom:0.05rem solid #f0f0f0; }
+  .cell-help-trigger {
+    border:0; background:transparent; color:#626a73;
+    width:1.55rem; height:1.55rem; min-width:1.55rem; min-height:1.55rem;
+    max-width:1.55rem; max-height:1.55rem; flex:0 0 1.55rem;
+    margin:0; padding:0; font:inherit; font-size:1rem;
+    font-weight:700; line-height:1; cursor:pointer;
+  }
+  .cell-help-trigger:hover,
+  .cell-help-trigger:focus-visible { color:var(--primary); outline-offset:2px; }
+  .field-help-dialog {
+    box-sizing:border-box; width:min(52rem, calc(100vw - 2rem)); max-width:none;
+    max-height:calc(100dvh - 2rem); margin:auto; padding:0;
+    border:0.05rem solid #d5d9de; border-radius:0.8rem; overflow:visible;
+    background:#fff; color:#202124; box-shadow:0 0.8rem 2.4rem rgba(0,0,0,0.28);
+  }
+  .field-help-dialog::backdrop { background:rgba(25,32,40,0.48); }
+  .field-help-dialog-inner {
+    display:flex; flex-direction:column; max-height:calc(100dvh - 2rem);
+    overflow:hidden; border-radius:inherit; background:#fff;
+  }
+  .field-help-dialog-header {
+    display:flex; align-items:center; justify-content:space-between; gap:1rem;
+    flex:0 0 auto; padding:0.8rem 1rem; border-bottom:0.05rem solid #e3e6e9;
+    background:#fff;
+  }
+  .field-help-dialog-title { min-width:0; margin:0; font-size:1.15rem; text-align:left; overflow-wrap:anywhere; }
+  .field-help-close {
+    flex:0 0 2rem; width:2rem; height:2rem; min-width:2rem;
+    margin:0; padding:0; border:0; border-radius:50%;
+    background:transparent; color:#5f6368; font-size:1.65rem; line-height:1;
+  }
+  .field-help-close:hover,
+  .field-help-close:focus-visible { background:#f0f2f4; color:#202124; }
+  .field-help-dialog-scroll {
+    min-height:0; padding:1rem; overflow-x:hidden; overflow-y:auto;
+    overscroll-behavior:contain;
+  }
+  .field-help-description { margin:0 0 1rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .field-help-image-frame {
+    display:flex; align-items:center; justify-content:center;
+    box-sizing:border-box; width:100%; max-height:60vh; min-height:2rem;
+    margin:0 0 1rem; padding:0.5rem; border:0.05rem solid #e1e4e8;
+    border-radius:0.5rem; background:#f7f8fa; overflow:visible;
+  }
+  .field-help-image-frame[hidden] { display:none; }
+  .field-help-image {
+    display:block; max-width:100%; max-height:55vh; width:auto; height:auto;
+    object-fit:contain; touch-action:none; user-select:none;
+    -webkit-user-drag:none; cursor:grab;
+  }
+  .field-help-image.is-zoomed {
+    position:fixed !important; z-index:10001; max-width:none !important;
+    max-height:none !important; object-fit:fill; transform-origin:center center;
+    will-change:transform;
+  }
+  .field-help-image.is-dragging { cursor:grabbing; }
+  .field-help-image.is-resetting { transition:transform 0.35s ease; pointer-events:none; }
+  .field-help-image-placeholder { display:block; flex:0 0 auto; }
+  .field-help-instruction-wrap { margin:0; }
+  .field-help-instruction-wrap[hidden] { display:none; }
+  .field-help-instruction-wrap h3 { margin:0 0 0.5rem; font-size:1rem; text-align:left; }
+  .field-help-instruction { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  html.field-help-open { overflow:hidden; }
+  @media (max-width:600px) {
+    .field-help-dialog { width:calc(100vw - 0.75rem); max-height:calc(100dvh - 0.75rem); border-radius:0.65rem; }
+    .field-help-dialog-inner { max-height:calc(100dvh - 0.75rem); }
+    .field-help-dialog-header { padding:0.65rem 0.8rem; }
+    .field-help-dialog-scroll { padding:0.8rem; }
+    .field-help-image-frame { max-height:48vh; }
+    .field-help-image { max-height:45vh; }
+  }
+  .cell-value-input.has-suggest-open:not(.has-suggest-open-up) { border-bottom-left-radius:0; border-bottom-right-radius:0; }
+  .cell-value-input.has-suggest-open-up { border-top-left-radius:0; border-top-right-radius:0; }
+  .cell-suggest-list {
+    position:fixed;
+    z-index:9999;
+    box-sizing:border-box;
+    margin:0;
+    background:#fff;
+    border:0.05rem solid #c5c5c5;
+    border-top:none;
+    border-radius:0 0 0.4rem 0.4rem;
+    box-shadow:0 0.3rem 0.8rem rgba(0,0,0,0.14);
+    max-height:12rem;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+  }
+  .cell-suggest-list.opens-up {
+    border:0.05rem solid #c5c5c5;
+    border-bottom:none;
+    border-radius:0.4rem 0.4rem 0 0;
+  }
+  .cell-suggest-item {
+    display:flex;
+    align-items:center;
+    box-sizing:border-box;
+    min-height:2.1rem;
+    padding:0.45rem 0.65rem;
+    cursor:pointer;
+    overflow-wrap:anywhere;
+    border-bottom:0.05rem solid #ededed;
+  }
   .cell-suggest-item:last-child { border-bottom:none; }
-  .cell-suggest-item:hover, .cell-suggest-item.active { background:#eef5ff; }
+  .cell-suggest-item:hover { background:#f5f8fe; }
+  .cell-suggest-item.active { background:#e1edff; color:#174ea6; }
+  .cell-suggest-status { padding:0.6rem 0.65rem; color:#666; font-size:0.9em; line-height:1.3; }
 
   .auth-login-field { position:relative; }
   .auth-athlete-suggestions {
@@ -702,6 +810,8 @@
     box-shadow: 0 0.35rem 1rem rgba(0,0,0,.25);
   }
   .toast.error { background: rgba(176, 0, 32, 0.95); }
+  .toast.success { background: rgba(24, 122, 66, 0.96); }
+  .toast.warning { background: rgba(145, 90, 0, 0.96); }
   .toast.loading { display:flex; align-items:center; gap:0.55rem; background:rgba(32, 33, 36, 0.95); }
   .toast.loading::before { content:''; width:0.9rem; height:0.9rem; flex:0 0 auto; border:0.14rem solid rgba(255,255,255,0.45); border-top-color:#fff; border-radius:50%; animation:toast-spin 0.8s linear infinite; }
   @keyframes toast-spin { to { transform:rotate(360deg); } }
@@ -755,6 +865,7 @@
 
   <section id="tab-attendance" class="tab-panel">
     <h2 class="section-heading"><?= APP_CONFIG.SECTION_NAMES.attendance ?></h2>
+    <div id="attendanceEntryPanel" style="display:none;">
     <div class="controls" aria-label="Инструменты таблицы посещаемости">
       <div class="attendance-toolbar-group">
         <button type="button" class="attendance-icon-btn" title="Вставить" aria-label="Вставить" onclick="pasteAttendanceToLastCell()">📋</button>
@@ -780,6 +891,7 @@
           </tr>
         </tbody>
       </table>
+    </div>
     </div>
 
     <div class="training-topbar">
@@ -833,6 +945,7 @@
     snilsWrap: document.getElementById('snilsWrap'),
     toastContainer: document.getElementById('toastContainer')
   };
+  const attendanceEntryPanel = document.getElementById('attendanceEntryPanel');
 
   const topbarTabs = [...document.querySelectorAll('.topbar-tab')];
 
@@ -842,8 +955,147 @@
     gear: document.getElementById('tab-gear')
   };
   const AUTH_STORAGE_KEYS = CLIENT_CONFIG.storageKeys;
-  // Новый идентификатор при каждой загрузке страницы; не сохраняем его в storage.
-  const LOG_SESSION_ID = window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const TRAINING_FILL_ACCESS_STORAGE_KEY = AUTH_STORAGE_KEYS.trainingFillAccess;
+  const DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:expiresAt`;
+  const DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:version`;
+  const DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:adminAccessToken`;
+  const DOCUMENT_ATHLETE_DIRECTORY_VERSION = '2';
+
+  // Поля формы — только кандидат на вход. Рабочие операции используют
+  // исключительно данные отдельной, успешно подтверждённой сессии.
+  let currentAuthSession = null;
+  let authRequestSequence = 0;
+  let selectedAthleteAdminFio = '';
+
+  function clearExpiredDocumentAthleteDirectory() {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEYS.documentAthletes);
+    const storedVersion = localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY);
+    const expirationValue = localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY);
+    const adminAccessToken = String(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY) || '').trim();
+    let records = [];
+    try { records = raw ? JSON.parse(raw) : []; } catch (_error) {}
+    if (!Array.isArray(records)) records = [];
+
+    const hasAdminMarkedRecords = records.some(item =>
+      item && String(item.adminFio || '').trim()
+    );
+    const hasExpiration = expirationValue !== null;
+    const expirationTime = Number(expirationValue);
+    // Старое хранилище очищается один раз целиком: в нём ещё нет метки версии
+    // и срока действия, поэтому нельзя надёжно отличить полный справочник от одиночных записей.
+    const isLegacyCache = storedVersion !== DOCUMENT_ATHLETE_DIRECTORY_VERSION && raw !== null;
+    const isExpired = hasExpiration &&
+      (!Number.isFinite(expirationTime) || expirationTime <= Date.now());
+    // Административные записи без срока действия или серверного пропуска
+    // не дают полномочий и считаются устаревшими.
+    const isUntrackedAdminDirectory = hasAdminMarkedRecords && (!hasExpiration || !adminAccessToken);
+    if (!isLegacyCache && !isExpired && !isUntrackedAdminDirectory) {
+      if (storedVersion !== DOCUMENT_ATHLETE_DIRECTORY_VERSION) {
+        try {
+          localStorage.setItem(
+            DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
+            DOCUMENT_ATHLETE_DIRECTORY_VERSION
+          );
+        } catch (_error) {}
+      }
+      return false;
+    }
+
+    // Удаляется только локальный справочник спортсменов и его срок действия.
+    // Реквизиты входа, черновики, посещаемость и остальные ключи не затрагиваются.
+    localStorage.removeItem(AUTH_STORAGE_KEYS.documentAthletes);
+    localStorage.removeItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY);
+    localStorage.removeItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY);
+    try {
+      localStorage.setItem(
+        DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
+        DOCUMENT_ATHLETE_DIRECTORY_VERSION
+      );
+    } catch (_error) {}
+    selectedAthleteAdminFio = '';
+    if (currentAuthSession) {
+      currentAuthSession.adminFio = '';
+      currentAuthSession.canFillTraining = currentAuthSession.serverCanFillTraining === true;
+      const identityKey = getLogIdentityKey(
+        currentAuthSession.identity.fio,
+        currentAuthSession.identity.birthDate
+      );
+      if (identityKey) {
+        try {
+          localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify({
+            identityKey,
+            allowed: currentAuthSession.canFillTraining,
+            serverAllowed: currentAuthSession.serverCanFillTraining === true
+          }));
+        } catch (_error) {}
+      }
+      setAttendanceEntryPanelVisible(currentAuthSession.canFillTraining);
+    }
+    return true;
+  }
+  function getActiveDocumentAthleteAdminFio(adminFio = '') {
+    clearExpiredDocumentAthleteDirectory();
+    const marker = String(adminFio || '').trim();
+    const accessToken = String(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY) || '').trim();
+    const expirationTime = Number(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY) || 0);
+    return marker && accessToken && Number.isFinite(expirationTime) && expirationTime > Date.now()
+      ? marker
+      : '';
+  }
+
+  function getCurrentAuthCredentials() {
+    if (!currentAuthSession || !currentAuthSession.identity) throw new Error('Сначала необходимо выполнить вход.');
+    const identity = currentAuthSession.identity;
+    const adminFio = getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio);
+    if (!adminFio) currentAuthSession.adminFio = '';
+    return {
+      login: identity.fio,
+      password: identity.birthDate,
+      snils: formatSnilsInput(identity.snils || ''),
+      adminFio,
+      adminAccessToken: adminFio
+        ? String(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY) || '').trim()
+        : '',
+      sessionToken: currentAuthSession.sessionToken,
+      generation: currentAuthSession.generation,
+      logSessionId: LOG_SESSION_ID
+    };
+  }
+
+  function isCurrentAuthSnapshotActive(snapshot) {
+    return Boolean(snapshot && currentAuthSession
+      && snapshot.sessionToken === currentAuthSession.sessionToken
+      && snapshot.generation === currentAuthSession.generation);
+  }
+
+  function getSavedAuthIdentity() {
+    return {
+      fio: String(localStorage.getItem(AUTH_STORAGE_KEYS.savedLogin) || '').trim(),
+      birthDate: toServerDate(localStorage.getItem(AUTH_STORAGE_KEYS.savedDate) || '')
+    };
+  }
+
+  function candidateMatchesIdentity(identity) {
+    if (!identity) return false;
+    return normalizeAthleteSearchValue(dom.login.value) === normalizeAthleteSearchValue(identity.fio)
+      && toServerDate(formatDateInput(dom.password.value, { finalizeYear: true })) === toServerDate(identity.birthDate)
+      && String(dom.snils.value || '').replace(/\D/g, '') === String(identity.snils || '').replace(/\D/g, '');
+  }
+
+  function candidateMatchesSnapshot(snapshot) {
+    if (!snapshot) return false;
+    return normalizeAthleteSearchValue(dom.login.value) === normalizeAthleteSearchValue(snapshot.login)
+      && toServerDate(formatDateInput(dom.password.value, { finalizeYear: true })) === snapshot.password
+      && String(dom.snils.value || '').replace(/\D/g, '') === String(snapshot.snils || '').replace(/\D/g, '')
+      && selectedAthleteAdminFio === String(snapshot.adminFio || '');
+  }
+  // Идентификатор текущей пары «ФИО + дата рождения» в журнале.
+  // При переходе к другому пользователю создаётся новый идентификатор.
+  function createLogSessionId() {
+    return window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+  let LOG_SESSION_ID = createLogSessionId();
+  let LOG_SESSION_IDENTITY_KEY = null;
   const UI_TIMINGS = CLIENT_CONFIG.timings;
   const NO_GROUP_LABEL = <?!= JSON.stringify(TRAINING_CONFIG.noGroupLabel) ?>;
   const ACTIVE_TAB_STORAGE_KEY = AUTH_STORAGE_KEYS.activeTab;
@@ -870,52 +1122,49 @@
    поле и значение по серверному EDIT_CONFIG.
    ============================================================ */
   let editConfig = null;
-  let editConfigPromise = null;
+
+  function setEditConfigFromResponse(config) {
+    // Полная конфигурация приходит вместе с успешным ответом авторизации.
+    // Отдельный сетевой запрос за ней больше не выполняется.
+    if (!config || !config.rules || !config.fields || !config.rules.FILE) return false;
+    editConfig = config;
+    return true;
+  }
 
   function loadEditConfig() {
-    if (editConfig) return Promise.resolve(editConfig);
-    if (editConfigPromise) return editConfigPromise;
-
-    editConfigPromise = new Promise((resolve, reject) => {
-      google.script.run
-        .withSuccessHandler(config => {
-          // Не фиксируем пустой/неполный ответ как загруженную конфигурацию:
-          // иначе FILE-поля навсегда превратятся в неактивные TEXT-поля.
-          if (!config || !config.rules || !config.fields || !config.rules.FILE) {
-            editConfigPromise = null;
-            reject(new Error('Сервер вернул неполную конфигурацию редактирования.'));
-            return;
-          }
-          editConfig = config;
-          resolve(editConfig);
-        })
-        .withFailureHandler(error => {
-          editConfigPromise = null;
-          reject(error);
-        })
-        .getEditConfig();
-    });
-
-    return editConfigPromise;
+    return editConfig
+      ? Promise.resolve(editConfig)
+      : Promise.reject(new Error('Сервер не передал конфигурацию редактирования вместе с данными спортсмена.'));
   }
 
   let currentDocsRow = { header: [], serverRow: [], sourceRowIndex: null, colors: [], fileStates: [], attachmentUploads: {}, draftValues: {}, draftKey: '' };
-  let documentDraftSaveTimer = null;
-
-  loadEditConfig().catch(() => {});
+  const documentDraftSaveTimers = new Map();
 
   function getFieldEditRule(headerTitle) {
     // showDocsResult() ожидает loadEditConfig(), поэтому отсутствие конфигурации
     // здесь — ошибка порядка выполнения, а не повод подменять FILE на TEXT.
     if (!editConfig) throw new Error('Конфигурация редактирования ещё не загружена.');
 
-    const fieldConfig = editConfig.fields[headerTitle] || { editable: false, rule: 'TEXT', required: false, isIdentityField: false };
+    const fieldConfig = editConfig.fields[headerTitle] ||
+      Object.values(editConfig.fields).find(config =>
+        Array.isArray(config.aliases) && config.aliases.includes(headerTitle)
+      ) ||
+      { editable: false, rule: 'TEXT', required: false, isIdentityField: false };
     const editRule = editConfig.rules[fieldConfig.rule] || editConfig.rules.TEXT || { regex: '^.*$', special: '', placeholder: '' };
     return { ...editRule, ...fieldConfig, ruleKey: fieldConfig.rule };
   }
 
+  function isDocumentFieldEditable(rule) {
+    if (!rule) return false;
+    if (rule.editable === true) return true;
+    if (rule.editable !== 'admin' || !currentAuthSession) return false;
+    return Boolean(getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio));
+  }
+
   function getDocumentDraftKey() {
-    return [dom.login.value.trim(), dom.password.value.trim(), dom.snils.value.trim()].join('\u001f');
+    if (!currentAuthSession || !currentAuthSession.identity) return '';
+    const identity = currentAuthSession.identity;
+    return [identity.fio, identity.birthDate, formatSnilsInput(identity.snils || '')].join('\u001f');
   }
 
   function readDocumentDrafts() {
@@ -940,63 +1189,71 @@
     } catch (_) {}
   }
 
-  function writeCurrentDocumentDraft() {
-    writeDocumentDraft(currentDocsRow.draftKey, currentDocsRow.draftValues);
+  function flushDocumentDraftSave(draftKey) {
+    if (!draftKey) return;
+    const pending = documentDraftSaveTimers.get(draftKey);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    documentDraftSaveTimers.delete(draftKey);
+    writeDocumentDraft(draftKey, pending.draftValues);
   }
 
-  function scheduleDocumentDraftSave() {
-    if (documentDraftSaveTimer) clearTimeout(documentDraftSaveTimer);
-    const draftKey = currentDocsRow.draftKey;
-    const draftValues = { ...currentDocsRow.draftValues };
-    documentDraftSaveTimer = setTimeout(() => {
-      documentDraftSaveTimer = null;
+  function flushAllDocumentDraftSaves() {
+    [...documentDraftSaveTimers.keys()].forEach(flushDocumentDraftSave);
+  }
+
+  function writeCurrentDocumentDraft(docsRow = currentDocsRow) {
+    flushDocumentDraftSave(docsRow.draftKey);
+    writeDocumentDraft(docsRow.draftKey, docsRow.draftValues);
+  }
+
+  function scheduleDocumentDraftSave(docsRow = currentDocsRow) {
+    const draftKey = docsRow.draftKey;
+    if (!draftKey) return;
+    flushDocumentDraftSave(draftKey);
+    const draftValues = { ...docsRow.draftValues };
+    const timer = setTimeout(() => {
+      const pending = documentDraftSaveTimers.get(draftKey);
+      if (!pending || pending.timer !== timer) return;
+      documentDraftSaveTimers.delete(draftKey);
       writeDocumentDraft(draftKey, draftValues);
     }, DOCUMENT_DRAFT_SAVE_DEBOUNCE_MS);
+    documentDraftSaveTimers.set(draftKey, { timer, draftValues });
   }
 
-  function setDocumentDraftValue(colIndex, value) {
-    const columnName = currentDocsRow.header[colIndex];
+  function setDocumentDraftValue(colIndex, value, docsRow = currentDocsRow) {
+    const columnName = docsRow.header[colIndex];
     if (!columnName) return;
 
     const normalizedValue = String(value ?? '');
-    const serverValue = String(currentDocsRow.serverRow[colIndex] ?? '');
+    const serverValue = String(docsRow.serverRow[colIndex] ?? '');
     if (normalizedValue === serverValue) {
-      delete currentDocsRow.draftValues[columnName];
+      delete docsRow.draftValues[columnName];
     } else {
-      currentDocsRow.draftValues[columnName] = normalizedValue;
+      docsRow.draftValues[columnName] = normalizedValue;
     }
-    scheduleDocumentDraftSave();
+    scheduleDocumentDraftSave(docsRow);
   }
 
-  function removeDocumentDraftValue(colIndex) {
-    const columnName = currentDocsRow.header[colIndex];
+  function removeDocumentDraftValue(colIndex, docsRow = currentDocsRow) {
+    const columnName = docsRow.header[colIndex];
     if (!columnName) return;
-    delete currentDocsRow.draftValues[columnName];
-    if (documentDraftSaveTimer) {
-      clearTimeout(documentDraftSaveTimer);
-      documentDraftSaveTimer = null;
-    }
-    writeCurrentDocumentDraft();
+    delete docsRow.draftValues[columnName];
+    writeCurrentDocumentDraft(docsRow);
   }
 
   function moveCurrentDocumentDraftToCurrentIdentity(previousDraftKey) {
     const nextDraftKey = getDocumentDraftKey();
     if (!previousDraftKey || previousDraftKey === nextDraftKey) return;
 
-    if (documentDraftSaveTimer) {
-      clearTimeout(documentDraftSaveTimer);
-      documentDraftSaveTimer = null;
-    }
+    flushDocumentDraftSave(previousDraftKey);
     writeDocumentDraft(previousDraftKey, {});
     currentDocsRow.draftKey = nextDraftKey;
     writeCurrentDocumentDraft();
   }
 
   window.addEventListener('pagehide', () => {
-    if (documentDraftSaveTimer) {
-      clearTimeout(documentDraftSaveTimer);
-      documentDraftSaveTimer = null;
-    }
+    flushAllDocumentDraftSaves();
     writeCurrentDocumentDraft();
   });
 
@@ -1110,18 +1367,18 @@
     return true;
   }
 
-  function logUserMessage(message, type = 'warning') {
+  function logUserMessage(message, type = 'warning', sessionId = LOG_SESSION_ID) {
     const text = String(message || '').trim();
     if (!text) return;
     const prefix = type === 'error' ? 'Ошибка' : 'Предупреждение';
     const normalized = text.replace(/^(Ошибка|Предупреждение):\s*/i, '');
-    logUserResultClient(`${prefix}: ${normalized}`);
+    logUserResultClient(`${prefix}: ${normalized}`, sessionId);
   }
 
-  function setErrorMessage(message, type = 'warning') {
+  function setErrorMessage(message, type = 'warning', sessionId = LOG_SESSION_ID) {
     const text = String(message || '').trim();
     dom.error.textContent = text;
-    if (text) logUserMessage(text, type);
+    if (text) logUserMessage(text, type, sessionId);
   }
 
   function getAuthMessageType(message) {
@@ -1130,7 +1387,7 @@
 
   function showToast(message, type = 'success', autoHide = true) {
     const toast = document.createElement('div');
-    toast.className = `toast ${type === 'error' ? 'error' : type === 'loading' ? 'loading' : 'success'}`;
+    toast.className = `toast ${type === 'error' ? 'error' : type === 'warning' ? 'warning' : type === 'loading' ? 'loading' : 'success'}`;
     toast.textContent = message;
     dom.toastContainer.appendChild(toast);
     if (type === 'error') logUserMessage(message, 'error');
@@ -1142,21 +1399,94 @@
     if (toast && toast.isConnected) toast.remove();
   }
 
-  function updateCurrentIdentityAfterSave(columnName, value) {
-    if (columnName === CLIENT_CONFIG.authFields.login) {
-      dom.login.value = value;
+  function updateCurrentIdentityAfterSave(columnName, value, response = {}) {
+    if (!currentAuthSession || !currentAuthSession.identity) return false;
+    const identity = currentAuthSession.identity;
+    const previousIdentity = { fio: identity.fio, birthDate: identity.birthDate };
+    const candidateWasCurrentUser = candidateMatchesIdentity(identity);
+
+    if (response.authIdentity && typeof response.authIdentity === 'object') {
+      identity.fio = String(response.authIdentity.fio || '').trim();
+      identity.birthDate = toServerDate(response.authIdentity.birthDate) || '';
+      identity.snils = String(response.authIdentity.snils || '').replace(/\D/g, '');
+    } else if (columnName === CLIENT_CONFIG.authFields.login) {
+      identity.fio = String(value || '').trim();
     } else if (columnName === CLIENT_CONFIG.authFields.password) {
-      dom.password.value = value;
+      identity.birthDate = toServerDate(value) || String(value || '').trim();
     } else if (columnName === CLIENT_CONFIG.authFields.snils) {
-      dom.snils.value = formatSnilsInput(value);
+      identity.snils = String(value || '').replace(/\D/g, '');
     }
-    saveAuthInputs(dom.login.value.trim(), dom.password.value.trim(), dom.snils.value.trim());
+
+    if (!identity.fio || !identity.birthDate) return false;
+    if (typeof response.canFillTraining === 'boolean') {
+      currentAuthSession.serverCanFillTraining = response.canFillTraining === true;
+    }
+    const adminAllowed = Boolean(getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio));
+    currentAuthSession.canFillTraining = currentAuthSession.serverCanFillTraining === true || adminAllowed;
+    currentAuthSession.generation += 1;
+    saveAuthInputs(identity.fio, identity.birthDate, formatSnilsInput(identity.snils || ''));
+    // При изменении ФИО/даты/СНИЛС обновляем локальную запись, сохраняя
+    // действующую пометку администратора и не продлевая срок справочника.
+    saveConfirmedDocumentAthlete(identity, currentAuthSession.adminFio, previousIdentity);
+
+    const nextIdentityKey = getLogIdentityKey(identity.fio, identity.birthDate);
+    LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
+    const permissionRecord = {
+      identityKey: nextIdentityKey,
+      allowed: currentAuthSession.canFillTraining === true,
+      serverAllowed: currentAuthSession.serverCanFillTraining === true
+    };
+    try { localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify(permissionRecord)); } catch (_error) {}
+    setAttendanceEntryPanelVisible(permissionRecord.allowed);
+
+    // Поля обновляются только если они всё ещё показывали текущего пользователя.
+    if (candidateWasCurrentUser) {
+      dom.login.value = identity.fio;
+      dom.password.value = formatDateInput(identity.birthDate);
+      dom.snils.value = formatSnilsInput(identity.snils || '');
+    }
+    return true;
+  }
+
+  const fieldSuggestionsRequestCache = new Map();
+
+  function loadFieldSuggestionsOnce(columnName, authSnapshot) {
+    const fieldName = String(columnName || '').trim();
+    if (!fieldName) return Promise.resolve([]);
+    if (!authSnapshot || !authSnapshot.login || !authSnapshot.password) {
+      return Promise.reject(new Error('Для загрузки подсказок необходимо выполнить вход.'));
+    }
+
+    const cacheKey = [
+      authSnapshot.sessionToken,
+      authSnapshot.generation,
+      fieldName
+    ].join(':');
+    if (fieldSuggestionsRequestCache.has(cacheKey)) return fieldSuggestionsRequestCache.get(cacheKey);
+
+    const request = new Promise((resolve, reject) => {
+      google.script.run
+        .withSuccessHandler(options => resolve(Array.isArray(options) ? options : []))
+        .withFailureHandler(reject)
+        .getFieldSuggestions(
+          authSnapshot.login,
+          authSnapshot.password,
+          authSnapshot.snils,
+          fieldName,
+          authSnapshot.adminAccessToken
+        );
+    });
+    fieldSuggestionsRequestCache.set(cacheKey, request);
+    request.catch(() => {
+      if (fieldSuggestionsRequestCache.get(cacheKey) === request) fieldSuggestionsRequestCache.delete(cacheKey);
+    });
+    return request;
   }
 
   function filterSuggestions(query, options) {
     const normalizedQuery = String(query || '').trim().toLowerCase().replace(/ё/g, 'е');
+    if (!normalizedQuery) return [];
     const uniq = [...new Set((options || []).map(v => String(v || '').trim()).filter(Boolean))];
-    if (!normalizedQuery) return uniq.slice(0, 10);
     const starts = [];
     const includes = [];
     uniq.forEach(value => {
@@ -1170,8 +1500,48 @@
     });
     includes.sort((a, b) => a.pos - b.pos || a.len - b.len || a.value.localeCompare(b.value, 'ru'));
     starts.sort((a, b) => a.len - b.len || a.value.localeCompare(b.value, 'ru'));
-    return starts.concat(includes).map(item => item.value).slice(0, 10);
+    return starts.concat(includes).map(item => item.value);
   }
+
+  let activeCellSuggestionPopup = null;
+
+  function positionCellSuggestionPopup(input, list) {
+    if (!input || !input.isConnected || !list || !list.isConnected) return;
+    const rect = input.getBoundingClientRect();
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+    const rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const maxHeight = Math.min(rootFontSize * 12, viewportHeight * 0.4);
+    const desiredHeight = Math.min(list.scrollHeight || maxHeight, maxHeight);
+    const spaceBelow = Math.max(0, viewportHeight - rect.bottom - 8);
+    const spaceAbove = Math.max(0, rect.top - 8);
+    const openUp = spaceBelow < desiredHeight && spaceAbove > spaceBelow;
+    const availableSpace = openUp ? spaceAbove : spaceBelow;
+    const actualHeight = Math.min(desiredHeight, availableSpace);
+    const width = Math.min(rect.width, Math.max(0, viewportWidth - 16));
+    const left = Math.max(8, Math.min(rect.left, viewportWidth - width - 8));
+    list.classList.toggle('opens-up', openUp);
+    input.classList.toggle('has-suggest-open-up', openUp);
+    list.style.left = `${left}px`;
+    list.style.width = `${width}px`;
+    list.style.maxHeight = `${actualHeight}px`;
+    list.style.top = openUp
+      ? `${Math.max(8, rect.top - actualHeight + 1)}px`
+      : `${Math.max(8, rect.bottom - 1)}px`;
+  }
+
+  function repositionActiveCellSuggestionPopup() {
+    if (!activeCellSuggestionPopup) return;
+    const { input, list } = activeCellSuggestionPopup;
+    if (!input.isConnected || !list.isConnected) {
+      input?._closeSuggestionList?.();
+      return;
+    }
+    positionCellSuggestionPopup(input, list);
+  }
+
+  window.addEventListener('resize', repositionActiveCellSuggestionPopup, { passive: true });
+  document.addEventListener('scroll', repositionActiveCellSuggestionPopup, true);
 
   function switchTab(key) {
     if (!tabPanels[key]) return;
@@ -1201,11 +1571,6 @@
   /*************************************************
    * ДОКУМЕНТЫ: РАБОТА С ДАТОЙ И АВТОРИЗАЦИЯ
    *************************************************/
-  const authState = {
-    awaitingSnils: false,
-    login: '',
-    password: ''
-  };
   let authLoadingTimer = null;
   let authLoadingBaseText = '';
 
@@ -1216,7 +1581,7 @@
     dom.loading.innerText = authLoadingBaseText;
     authLoadingTimer = setInterval(() => {
       dots = (dots + 1) % 4;
-      dom.loading.innerText = `${authLoadingBaseText}${'.'.repeat(dots)}`;
+      dom.loading.innerText = authLoadingBaseText + '.'.repeat(dots);
     }, UI_TIMINGS.authLoadingAnimationMs);
   }
 
@@ -1229,19 +1594,19 @@
   }
 
   function formatSnilsInput(value) {
-    const digits = (value || '').replace(/\D/g, '').slice(0, 11);
+    const digits = String(value || '').replace(/\D/g, '').slice(0, 11);
     if (digits.length <= 3) return digits;
-    if (digits.length <= 6) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
-    if (digits.length <= 9) return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
-    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6, 9)}-${digits.slice(9)}`;
+    if (digits.length <= 6) return digits.slice(0, 3) + '-' + digits.slice(3);
+    if (digits.length <= 9) return digits.slice(0, 3) + '-' + digits.slice(3, 6) + '-' + digits.slice(6);
+    return digits.slice(0, 3) + '-' + digits.slice(3, 6) + '-' + digits.slice(6, 9) + '-' + digits.slice(9);
   }
-
 
   function normalizeAthleteSearchValue(value) {
     return String(value || '').trim().toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').replace(/\s+/g, ' ');
   }
 
   function readDocumentAthletes() {
+    clearExpiredDocumentAthleteDirectory();
     try {
       const raw = localStorage.getItem(AUTH_STORAGE_KEYS.documentAthletes);
       const parsed = raw ? JSON.parse(raw) : [];
@@ -1251,7 +1616,8 @@
         .map(item => ({
           fio: item.fio.trim(),
           birthDate: toServerDate(item.birthDate) || item.birthDate.trim(),
-          snils: formatSnilsInput(item.snils || '')
+          snils: formatSnilsInput(item.snils || ''),
+          adminFio: String(item.adminFio || '').trim()
         }))
         .filter(item => item.fio && item.birthDate);
     } catch (_error) {
@@ -1259,28 +1625,52 @@
     }
   }
 
-  function saveConfirmedDocumentAthlete(identity) {
+  function getDocumentAthleteAdminFioForIdentity(identity) {
+    if (!identity || !identity.fio || !identity.birthDate) return '';
+    const identityKey = normalizeAthleteSearchValue(identity.fio) + '|' +
+      (toServerDate(identity.birthDate) || String(identity.birthDate).trim());
+    const record = readDocumentAthletes().find(item =>
+      normalizeAthleteSearchValue(item.fio) + '|' + item.birthDate === identityKey
+    );
+    return record ? getActiveDocumentAthleteAdminFio(record.adminFio) : '';
+  }
+
+  function saveConfirmedDocumentAthlete(identity, adminFio = '', previousIdentity = null) {
     if (!identity || typeof identity !== 'object') return;
     const fio = String(identity.fio || '').trim();
     const birthDate = toServerDate(String(identity.birthDate || ''));
     if (!fio || !birthDate) return;
 
-    const record = { fio, birthDate, snils: formatSnilsInput(identity.snils || '') };
+    const records = readDocumentAthletes();
+    const record = {
+      fio,
+      birthDate,
+      snils: formatSnilsInput(identity.snils || ''),
+      adminFio: getActiveDocumentAthleteAdminFio(adminFio || identity.adminFio)
+    };
     const recordKey = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
-    const records = readDocumentAthletes().filter(item =>
-      normalizeAthleteSearchValue(item.fio) + '|' + item.birthDate !== recordKey
-    );
-    records.push(record);
+    const previousKey = previousIdentity && previousIdentity.fio && previousIdentity.birthDate
+      ? normalizeAthleteSearchValue(previousIdentity.fio) + '|' + (toServerDate(previousIdentity.birthDate) || previousIdentity.birthDate)
+      : '';
+    const filteredRecords = records.filter(item => {
+      const itemKey = normalizeAthleteSearchValue(item.fio) + '|' + item.birthDate;
+      return itemKey !== recordKey && (!previousKey || itemKey !== previousKey);
+    });
+    filteredRecords.push(record);
     try {
-      localStorage.setItem(AUTH_STORAGE_KEYS.documentAthletes, JSON.stringify(records));
+      localStorage.setItem(AUTH_STORAGE_KEYS.documentAthletes, JSON.stringify(filteredRecords));
+      localStorage.setItem(DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY, DOCUMENT_ATHLETE_DIRECTORY_VERSION);
     } catch (error) {
       console.warn('Не удалось сохранить локальный список спортсменов:', error);
     }
   }
 
-
-  function replaceDocumentAthleteDirectory(records) {
-    if (!Array.isArray(records)) return false;
+  function replaceDocumentAthleteDirectory(records, adminFio = '', adminAccessToken = '', adminAccessExpiresAt = 0) {
+    const normalizedAdminFio = String(adminFio || '').trim();
+    const accessToken = String(adminAccessToken || '').trim();
+    const expiresAt = Number(adminAccessExpiresAt);
+    if (!Array.isArray(records) || !normalizedAdminFio || !accessToken ||
+        !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false;
 
     const uniqueRecords = new Map();
     records.forEach(item => {
@@ -1292,7 +1682,8 @@
       const record = {
         fio,
         birthDate,
-        snils: formatSnilsInput(item.snils || '')
+        snils: formatSnilsInput(item.snils || ''),
+        adminFio: normalizedAdminFio
       };
       const key = normalizeAthleteSearchValue(record.fio) + '|' + record.birthDate;
       uniqueRecords.set(key, record);
@@ -1303,6 +1694,19 @@
         AUTH_STORAGE_KEYS.documentAthletes,
         JSON.stringify([...uniqueRecords.values()])
       );
+      // Срок запускается только после успешного получения полного справочника администратором.
+      localStorage.setItem(
+        DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY,
+        String(expiresAt)
+      );
+      localStorage.setItem(
+        DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY,
+        accessToken
+      );
+      localStorage.setItem(
+        DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
+        DOCUMENT_ATHLETE_DIRECTORY_VERSION
+      );
       return true;
     } catch (error) {
       console.warn('Не удалось обновить локальный справочник спортсменов:', error);
@@ -1310,13 +1714,107 @@
     }
   }
 
-  function updateDocumentAthleteStoreFromAuthResponse(response) {
+  function updateDocumentAthleteStoreFromAuthResponse(response, selectedAdminFio = '') {
     if (response && Array.isArray(response.athleteDirectory)) {
-      replaceDocumentAthleteDirectory(response.athleteDirectory);
+      // Метка полного справочника формируется только из ФИО администратора,
+      // для которого сервер вернул полный список спортсменов.
+      const adminFio = response.authIdentity && response.authIdentity.fio
+        ? response.authIdentity.fio
+        : '';
+      if (!replaceDocumentAthleteDirectory(
+        response.athleteDirectory,
+        adminFio,
+        response.adminAccessToken,
+        response.adminAccessExpiresAt
+      )) {
+        console.warn('Не удалось сохранить локальный справочник администратора и его срок действия.');
+      }
       return;
     }
-    saveConfirmedDocumentAthlete(response && response.authIdentity);
+    const activeAdminFio = getActiveDocumentAthleteAdminFio(selectedAdminFio);
+    saveConfirmedDocumentAthlete(response && response.authIdentity, activeAdminFio);
   }
+
+  // Полный справочник загружается после успешного входа отдельным запросом.
+  // Результат применяется только к той же неизменённой сессии, для которой
+  // сервер выдал пропуск: поздний ответ старого пользователя ничего не перезапишет.
+  function loadDocumentAthleteDirectoryInBackground(accessToken, adminFio, sessionToken, identitySnapshot, sessionGeneration) {
+    const token = String(accessToken || '').trim();
+    const authorizedAdminFio = String(adminFio || '').trim();
+    if (!token || !authorizedAdminFio || !sessionToken || !identitySnapshot) return;
+
+    const startedAt = performance.now();
+    const fail = () => {
+      console.info(`[AUTH_CLIENT][${Math.round(performance.now() - startedAt)}ms] Фоновая загрузка справочника не выполнена`);
+      if (!currentAuthSession ||
+          currentAuthSession.sessionToken !== sessionToken ||
+          currentAuthSession.generation !== sessionGeneration ||
+          getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate) !==
+            getLogIdentityKey(identitySnapshot.fio, identitySnapshot.birthDate)) return;
+
+      if (candidateMatchesIdentity(currentAuthSession.identity)) {
+        setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
+      }
+    };
+
+    google.script.run
+      .withSuccessHandler(result => {
+        console.info(`[AUTH_CLIENT][${Math.round(performance.now() - startedAt)}ms] Получен полный справочник спортсменов`);
+        if (!currentAuthSession ||
+            currentAuthSession.sessionToken !== sessionToken ||
+            currentAuthSession.generation !== sessionGeneration ||
+            getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate) !==
+              getLogIdentityKey(identitySnapshot.fio, identitySnapshot.birthDate)) return;
+
+        if (!result || !Array.isArray(result.athleteDirectory) ||
+            !replaceDocumentAthleteDirectory(
+              result.athleteDirectory,
+              authorizedAdminFio,
+              result.adminAccessToken,
+              result.adminAccessExpiresAt
+            )) {
+          fail();
+          return;
+        }
+
+        // Только после успешного сохранения полного списка активируем
+        // административную пометку и пересчитываем связанные права.
+        currentAuthSession.adminFio = authorizedAdminFio;
+        updateTrainingFillAccessFromAuth({
+          canFillTraining: currentAuthSession.serverCanFillTraining === true
+        });
+        refreshAdminEditableDocumentCells(sessionToken, sessionGeneration);
+      })
+      .withFailureHandler(fail)
+      .loadAthleteDirectoryForClient(token);
+  }
+
+  // Обновляет только административные ячейки уже показанной карточки.
+  // Активные поля редактирования не трогаем, чтобы не потерять ввод пользователя.
+  function refreshAdminEditableDocumentCells(sessionToken, sessionGeneration) {
+    if (!currentAuthSession ||
+        currentAuthSession.sessionToken !== sessionToken ||
+        currentAuthSession.generation !== sessionGeneration) return;
+
+    const resultContainer = document.getElementById('result');
+    if (!resultContainer || currentDocsRow.draftKey !== getDocumentDraftKey()) return;
+
+    resultContainer.querySelectorAll('.item-value[data-col-index]').forEach(cell => {
+      if (cell.querySelector('.cell-value-input')) return;
+
+      const colIndex = Number(cell.dataset.colIndex);
+      if (!Number.isInteger(colIndex) || colIndex < 0 || !currentDocsRow.header[colIndex]) return;
+
+      const rule = getFieldEditRule(currentDocsRow.header[colIndex]);
+      if (rule.editable !== 'admin') return;
+
+      renderCellDisplay(cell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+    });
+  }
+
+  // Проверка выполняется и при загрузке страницы: старый справочник без срока
+  // действия очищается один раз, не затрагивая другие локальные данные.
+  clearExpiredDocumentAthleteDirectory();
 
   let athleteSuggestionRecords = [];
   let athleteSuggestionActiveIndex = -1;
@@ -1373,26 +1871,19 @@
     dom.password.value = formatDateInput(athlete.birthDate, { finalizeYear: true });
     dom.snils.value = formatSnilsInput(athlete.snils);
     hideDocumentAthleteSuggestions();
-    hideSnilsStep();
+    selectedAthleteAdminFio = String(athlete.adminFio || '').trim();
     dom.error.textContent = '';
     dom.password.focus();
   }
 
-  function hideSnilsStep() {
-    authState.awaitingSnils = false;
-    authState.login = '';
-    authState.password = '';
-    dom.snilsWrap.style.display = 'none';
-  }
-
-  function startSnilsStep(login, password) {
-    authState.awaitingSnils = true;
-    authState.login = login;
-    authState.password = password;
-
+  function showSnilsStep() {
     dom.snilsWrap.style.display = 'block';
     dom.snils.focus();
     stopAuthLoading();
+  }
+
+  function hideSnilsStep() {
+    dom.snilsWrap.style.display = 'none';
   }
 
   function saveAuthInputs(loginVal, dateVal, snilsVal) {
@@ -1572,138 +2063,387 @@
     return `${day}.${month}.${parsed.year}`;
   }
 
-  function handleDocsRequestFailure(error) {
+  function handleDocsRequestFailure(error, sessionId = LOG_SESSION_ID) {
     const message = error && error.message ? error.message : 'Не удалось выполнить аутентификацию.';
-    setErrorMessage(`Ошибка: ${message}`, 'error');
+    setErrorMessage(`Ошибка: ${message}`, 'error', sessionId);
     stopAuthLoading();
   }
 
-  async function loginDocs() {
-    if (authState.awaitingSnils) {
-      await verifySnilsDocs();
-      return;
-    }
+  function invalidateCurrentAuthSession() {
+    currentAuthSession = null;
+    localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
+    clearTrainingFillAccessCache();
+    flushAllDocumentDraftSaves();
+    writeCurrentDocumentDraft();
+    currentDocsRow = {
+      header: [], serverRow: [], sourceRowIndex: null, colors: [],
+      fileStates: [], attachmentUploads: {}, draftValues: {}, draftKey: ''
+    };
+    const resultContainer = document.getElementById('result');
+    if (resultContainer) resultContainer.replaceChildren();
+  }
 
+  function loginDocs(options = {}) {
+    clearExpiredDocumentAthleteDirectory();
+    const automatic = options.automatic === true;
+    const requestId = ++authRequestSequence;
     dom.error.textContent = '';
     stopAuthLoading();
 
+    // Фиксируем значения только для текущего запроса. Для следующей попытки
+    // ФИО, дата и СНИЛС каждый раз считываются заново из полей.
     const loginVal = dom.login.value.trim();
     const dateInput = dom.password;
     dateInput.value = formatDateInput(dateInput.value, { finalizeYear: true });
     const passwordForServer = toServerDate(dateInput.value);
     const snilsFormatted = formatSnilsInput(dom.snils.value);
     dom.snils.value = snilsFormatted;
-    saveAuthInputs(loginVal, dateInput.value, snilsFormatted);
 
-    const clientInfo = await getClientInfo();
-    clientInfo.snilsVisible = dom.snilsWrap.style.display !== 'none';
-    await logLoginButtonClick({
-      login: loginVal,
-      password: passwordForServer,
-      snils: snilsFormatted,
-      clientInfo
-    });
+    // При автоматическом входе восстанавливаем администратора из локальной
+    // записи, созданной при выборе этого спортсмена из справочника.
+    // Сопоставление строгое: нормализованное ФИО и дата рождения.
+    if (automatic && loginVal && passwordForServer && !selectedAthleteAdminFio) {
+      const identityKey = normalizeAthleteSearchValue(loginVal) + '|' + passwordForServer;
+      const savedAthlete = readDocumentAthletes().find(item =>
+        normalizeAthleteSearchValue(item.fio) + '|' + (toServerDate(item.birthDate) || item.birthDate) === identityKey
+      );
+      if (savedAthlete && savedAthlete.adminFio) {
+        selectedAthleteAdminFio = String(savedAthlete.adminFio).trim();
+      }
+    }
 
-    if (!loginVal || !passwordForServer) {
+    const adminFio = selectedAthleteAdminFio;
+    const snilsVisible = dom.snilsWrap.style.display !== 'none';
+
+    const hasAuthCredentials = Boolean(loginVal && passwordForServer);
+    if (!hasAuthCredentials && !automatic) {
       setErrorMessage('Введите ФИО и дату рождения в формате ДД.ММ.ГГГГ.');
       return;
     }
 
-    startAuthLoading('Аутентификация');
+    const candidate = { login: loginVal, password: passwordForServer, snils: snilsFormatted, snilsVisible, adminFio };
+    // IP определяется независимо от входа; этот запрос не ожидается.
+    startClientIpLookup();
+    const clientInfo = getClientInfo();
+    if (requestId !== authRequestSequence && !automatic) return;
+    clientInfo.snilsVisible = candidate.snilsVisible;
 
-    google.script.run
+    if (requestId !== authRequestSequence) return;
+
+    const candidateIdentityKey = hasAuthCredentials ? getLogIdentityKey(loginVal, passwordForServer) : '';
+    const currentIdentityKey = currentAuthSession
+      ? getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate)
+      : '';
+    // Автоматическое открытие и его результат используют одну строку.
+    // Ручные попытки других пользователей получают отдельные строки.
+    const attemptSessionId = automatic || (currentAuthSession && candidateIdentityKey === currentIdentityKey)
+      ? LOG_SESSION_ID
+      : createLogSessionId();
+    registerLogSessionIpTracking(attemptSessionId, clientInfo.ip);
+
+    // Запись открытия запускается отдельно от проверки авторизации.
+    // Оба вызова могут завершиться в любом порядке: logAuthAttempt при необходимости
+    // сам создаст строку с отметкой открытия, поэтому событие не потеряется.
+    if (automatic) {
+      const openingPayload = {
+        login: loginVal,
+        password: passwordForServer,
+        snils: snilsFormatted,
+        adminFio,
+        clientInfo,
+        initialResult: hasAuthCredentials
+          ? 'Автоматический вход запущен'
+          : 'Автоматический вход пропущен: не заполнены ФИО или дата рождения'
+      };
+      const openingRunner = google.script.run
+        .withSuccessHandler(() => {
+          if (!hasAuthCredentials) finishLogSessionIpTracking(attemptSessionId);
+        })
+        .withFailureHandler(() => {
+          if (!hasAuthCredentials) finishLogSessionIpTracking(attemptSessionId);
+        });
+      openingRunner.logPageOpen(openingPayload, attemptSessionId, true);
+
+      // При пустых полях нет запроса авторизации. Открытие уже отправлено в журнал.
+      if (!hasAuthCredentials) return;
+    }
+
+    if (!automatic) startAuthLoading('Аутентификация');
+
+    let authRequestStartedAt = 0;
+    const loginRunner = google.script.run
       .withSuccessHandler(response => {
+        const responseReceivedAt = performance.now();
+        console.info(`[AUTH_CLIENT][${Math.round(responseReceivedAt - authRequestStartedAt)}ms] Получен ответ основного запроса Apps Script`);
+        const authLogEvent = response && response.logEvent
+          ? response.logEvent
+          : { status: response && response.error ? String(response.error) : 'Ответ авторизации без результата', adminFio };
+        sendAuthAttemptLogInBackground({
+          login: loginVal,
+          password: passwordForServer,
+          snils: snilsFormatted,
+          clientInfo,
+          sessionId: attemptSessionId,
+          adminFio: authLogEvent.adminFio || adminFio,
+          status: authLogEvent.status,
+          createOpening: automatic,
+          initialResult: 'Автоматический вход запущен'
+        });
+        // Служебные данные для журнала не передаются дальше в логику интерфейса.
+        if (response && response.logEvent) delete response.logEvent;
+        if (requestId !== authRequestSequence) return;
+
+        if (response && response.skipped === true) {
+          stopAuthLoading();
+          return;
+        }
+
         if (response && response.error) {
-          setErrorMessage(response.error, getAuthMessageType(response.error));
+          if (automatic && !currentAuthSession) {
+            clearTrainingFillAccessCache();
+            localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
+          }
+          if (!candidateMatchesSnapshot(candidate)) {
+            stopAuthLoading();
+            return;
+          }
+          setErrorMessage(response.error, getAuthMessageType(response.error), attemptSessionId);
           stopAuthLoading();
           return;
         }
 
         if (response && response.requiresSnils) {
-          startSnilsStep(loginVal, passwordForServer);
-          setErrorMessage(response.snilsError === 'invalid'
-            ? 'Неверный СНИЛС.'
-            : 'Для входа введите СНИЛС.');
+          if (automatic && !currentAuthSession) {
+            clearTrainingFillAccessCache();
+            localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
+          }
+          if (!candidateMatchesSnapshot(candidate)) {
+            stopAuthLoading();
+            return;
+          }
+          if (automatic) switchTab('docs');
+          showSnilsStep();
+          setErrorMessage(response.snilsError === 'invalid' ? 'Неверный СНИЛС.' : 'Для входа введите СНИЛС.', 'warning', attemptSessionId);
           return;
         }
 
-        updateDocumentAthleteStoreFromAuthResponse(response);
-        if (response && response.athleteDirectoryLoadFailed) {
-          setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
+        const candidateStillInFields = candidateMatchesSnapshot(candidate);
+        const authIdentity = response && response.authIdentity;
+        if (!authIdentity || !String(authIdentity.fio || '').trim() || !toServerDate(authIdentity.birthDate)) {
+          setErrorMessage('Сервер не вернул подтверждённые данные пользователя.', 'error');
+          stopAuthLoading();
+          return;
         }
-        localStorage.setItem(AUTH_STORAGE_KEYS.isLoggedIn, '1');
-        hideSnilsStep();
-        showDocsResult(response);
-      })
-      .withFailureHandler(handleDocsRequestFailure)
-      .checkLogin(loginVal, passwordForServer, clientInfo, snilsFormatted, LOG_SESSION_ID);
-  }
-
-  async function verifySnilsDocs() {
-    dom.error.textContent = '';
-
-    const snilsFormatted = formatSnilsInput(dom.snils.value);
-    dom.snils.value = snilsFormatted;
-    const loginVal = authState.login || dom.login.value.trim();
-    const passwordForServer = authState.password
-      || toServerDate(formatDateInput(dom.password.value, { finalizeYear: true }));
-    const clientInfo = await getClientInfo();
-    clientInfo.snilsVisible = true;
-    await logLoginButtonClick({
-      login: loginVal,
-      password: passwordForServer,
-      snils: snilsFormatted,
-      clientInfo
-    });
-
-    if (!authState.login || !authState.password) {
-      if (!loginVal || !passwordForServer) {
-        setErrorMessage('Введите ФИО и дату рождения в формате ДД.ММ.ГГГГ.');
-        return;
-      }
-      authState.login = loginVal;
-      authState.password = passwordForServer;
-    }
-
-    if (snilsFormatted.length !== 14) {
-      setErrorMessage(snilsFormatted ? 'Неверный СНИЛС.' : 'Для входа введите СНИЛС.');
-      return;
-    }
-
-    startAuthLoading('Проверка СНИЛС');
-
-    google.script.run
-      .withSuccessHandler(response => {
-        if (response && response.error) {
-          setErrorMessage(response.error, getAuthMessageType(response.error));
+        if (!setEditConfigFromResponse(response.editConfig)) {
+          setErrorMessage('Сервер не передал правила редактирования вместе с данными спортсмена.', 'error');
           stopAuthLoading();
           return;
         }
 
-        updateDocumentAthleteStoreFromAuthResponse(response);
-        if (response && response.athleteDirectoryLoadFailed) {
-          setErrorMessage('Вход выполнен, но полный список спортсменов не удалось обновить.', 'warning');
+        const athleteDirectoryToken = String(response.athleteDirectoryToken || '').trim();
+        const athleteDirectoryLoadFailed = response.athleteDirectoryLoadFailed === true;
+        // Токен нужен только для отдельного фонового запроса и не должен
+        // попадать в карточку документов или другие клиентские обработчики.
+        if (response.athleteDirectoryToken) delete response.athleteDirectoryToken;
+        updateDocumentAthleteStoreFromAuthResponse(response, candidate.adminFio);
+        const sessionAdminFio = Array.isArray(response.athleteDirectory)
+          ? String(authIdentity.fio || '').trim()
+          : getActiveDocumentAthleteAdminFio(candidate.adminFio);
+        const identity = {
+          fio: String(authIdentity.fio).trim(),
+          birthDate: toServerDate(authIdentity.birthDate),
+          snils: String(authIdentity.snils || snilsFormatted || '').replace(/\D/g, '')
+        };
+        const nextIdentityKey = getLogIdentityKey(identity.fio, identity.birthDate);
+        const previousIdentityKey = currentAuthSession
+          ? getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate)
+          : LOG_SESSION_IDENTITY_KEY;
+
+        currentAuthSession = {
+          identity,
+          adminFio: sessionAdminFio,
+          sourceRowIndex: response.sourceRowIndex || null,
+          serverCanFillTraining: response.canFillTraining === true,
+          canFillTraining: response.canFillTraining === true || Boolean(sessionAdminFio),
+          sessionToken: createLogSessionId(),
+          generation: 0
+        };
+
+        // Журнал текущей сессии меняется только после успешного входа.
+        // Каждая незавершённая/неудачная попытка имеет отдельный идентификатор.
+        if (!previousIdentityKey || previousIdentityKey !== nextIdentityKey) {
+          // Перед сменой документов скрываем старую карточку: новый пользователь
+          // не должен выполнять операции с её DOM под своими реквизитами.
+          if (currentAuthSession && previousIdentityKey !== nextIdentityKey) {
+            flushAllDocumentDraftSaves();
+            writeCurrentDocumentDraft();
+            currentDocsRow = {
+              header: [], serverRow: [], sourceRowIndex: null, colors: [],
+              fileStates: [], attachmentUploads: {}, draftValues: {}, draftKey: ''
+            };
+            const resultContainer = document.getElementById('result');
+            if (resultContainer) resultContainer.replaceChildren();
+          }
+          LOG_SESSION_ID = attemptSessionId;
+          LOG_SESSION_IDENTITY_KEY = nextIdentityKey;
         }
-        localStorage.setItem(AUTH_STORAGE_KEYS.savedLogin, authState.login);
-        localStorage.setItem(AUTH_STORAGE_KEYS.savedDate, dom.password.value);
-        localStorage.setItem(AUTH_STORAGE_KEYS.savedSnils, snilsFormatted);
+
+        saveAuthInputs(identity.fio, identity.birthDate, formatSnilsInput(identity.snils));
         localStorage.setItem(AUTH_STORAGE_KEYS.isLoggedIn, '1');
-        authState.awaitingSnils = false;
-        authState.login = '';
-        authState.password = '';
-        dom.snilsWrap.style.display = 'block';
-        showDocsResult(response);
+        updateTrainingFillAccessFromAuth(response);
+
+        // Не перезаписываем реквизиты кандидата, если во время запроса пользователь
+        // уже начал вводить другие значения.
+        if (candidateStillInFields) {
+          dom.login.value = identity.fio;
+          dom.password.value = formatDateInput(identity.birthDate);
+          dom.snils.value = formatSnilsInput(identity.snils);
+          hideSnilsStep();
+          dom.error.textContent = '';
+        }
+
+        if (athleteDirectoryLoadFailed && candidateStillInFields) {
+          setErrorMessage('Вход выполнен, но не удалось запустить обновление полного списка спортсменов.', 'warning');
+        }
+        const authenticatedSessionToken = currentAuthSession.sessionToken;
+        const authenticatedSessionGeneration = currentAuthSession.generation;
+        stopAuthLoading();
+        showDocsResult(response, authenticatedSessionToken, authRequestStartedAt, responseReceivedAt);
+
+        // Основные данные уже показаны. Получение полного списка не задерживает вход.
+        if (athleteDirectoryToken) {
+          loadDocumentAthleteDirectoryInBackground(
+            athleteDirectoryToken,
+            identity.fio,
+            authenticatedSessionToken,
+            identity,
+            authenticatedSessionGeneration
+          );
+        }
       })
-      .withFailureHandler(handleDocsRequestFailure)
-      .verifySnils(authState.login, authState.password, snilsFormatted, clientInfo, LOG_SESSION_ID);
+      .withFailureHandler(error => {
+        console.info(`[AUTH_CLIENT][${Math.round(performance.now() - authRequestStartedAt)}ms] Основной запрос Apps Script завершился ошибкой`);
+        sendAuthAttemptLogInBackground({
+          login: loginVal,
+          password: passwordForServer,
+          snils: snilsFormatted,
+          clientInfo,
+          sessionId: attemptSessionId,
+          adminFio,
+          status: 'Ошибка выполнения проверки авторизации',
+          createOpening: automatic,
+          initialResult: 'Автоматический вход запущен'
+        });
+        if (requestId !== authRequestSequence) return;
+        if (automatic && !currentAuthSession) {
+          clearTrainingFillAccessCache();
+          localStorage.removeItem(AUTH_STORAGE_KEYS.isLoggedIn);
+        }
+        if (candidateMatchesSnapshot(candidate)) {
+          handleDocsRequestFailure(error, attemptSessionId);
+        } else {
+          stopAuthLoading();
+        }
+      });
+
+    // Проверка авторизации не выполняет запись в журнал и не ждёт её завершения.
+    const authArgs = [
+      loginVal, passwordForServer, clientInfo, snilsFormatted, attemptSessionId, adminFio
+    ];
+    authRequestStartedAt = performance.now();
+    loginRunner.checkLogin(...authArgs);
   }
 
-  async function getClientInfo() {
-    const ip = await fetch(CLIENT_CONFIG.urls.ipLookup)
-      .then(r => r.json())
-      .then(j => j.ip)
-      .catch(() => 'не определён');
+  let clientIpLookupStarted = false;
+  let resolvedClientIp = null;
+  const logSessionIpTracking = new Map();
 
+  function registerLogSessionIpTracking(sessionId, ipInRequest) {
+    const id = String(sessionId || '').trim();
+    if (!id || (resolvedClientIp !== null && String(ipInRequest || '').trim() === resolvedClientIp)) return;
+    logSessionIpTracking.set(id, {
+      requestFinished: false,
+      ipInRequest: String(ipInRequest || '').trim()
+    });
+  }
+
+  function sendResolvedIpToLog(sessionId, state) {
+    if (resolvedClientIp === null || !state.requestFinished) return;
+    if (state.ipInRequest === resolvedClientIp) {
+      logSessionIpTracking.delete(sessionId);
+      return;
+    }
+
+    // Запись IP выполняется отдельным фоновым вызовом уже после создания
+    // строки журнала. Его ответ интерфейс не ожидает.
+    const ip = resolvedClientIp;
+    logSessionIpTracking.delete(sessionId);
+    google.script.run
+      .withSuccessHandler(() => {})
+      .withFailureHandler(() => {})
+      .updateSessionLogIp(sessionId, ip);
+  }
+
+  function finishLogSessionIpTracking(sessionId) {
+    const id = String(sessionId || '').trim();
+    const state = logSessionIpTracking.get(id);
+    if (!state) return;
+    state.requestFinished = true;
+    sendResolvedIpToLog(id, state);
+  }
+
+  // Записывает результат авторизации отдельным запросом. Интерфейс не ждёт
+  // ответа и не меняет поведение, если журнал временно недоступен.
+  function sendAuthAttemptLogInBackground(data) {
+    const sessionId = String(data && data.sessionId || '').trim();
+    if (!sessionId) return;
+
+    const payload = {
+      login: data.login || '',
+      password: data.password || '',
+      snils: data.snils || '',
+      clientInfo: data.clientInfo || {},
+      sessionId,
+      adminFio: data.adminFio || '',
+      status: data.status || '',
+      createOpening: data.createOpening === true,
+      initialResult: data.initialResult || 'Автоматический вход запущен'
+    };
+
+    const logRunner = google.script.run
+      .withSuccessHandler(() => finishLogSessionIpTracking(sessionId))
+      .withFailureHandler(() => finishLogSessionIpTracking(sessionId));
+    logRunner.logAuthAttempt(payload);
+  }
+
+  function flushReadyLogSessionIpUpdates() {
+    if (resolvedClientIp === null) return;
+    for (const [sessionId, state] of logSessionIpTracking) {
+      sendResolvedIpToLog(sessionId, state);
+    }
+  }
+
+  function startClientIpLookup() {
+    if (clientIpLookupStarted) return;
+    clientIpLookupStarted = true;
+
+    // Запрос не входит в цепочку авторизации: он выполняется параллельно,
+    // а его успех или ошибка не влияют на показ данных и вход пользователя.
+    fetch(CLIENT_CONFIG.urls.ipLookup)
+      .then(response => {
+        if (!response.ok) throw new Error('IP lookup failed');
+        return response.json();
+      })
+      .then(data => String(data && data.ip || '').trim() || 'не определён')
+      .catch(() => 'не определён')
+      .then(ip => {
+        resolvedClientIp = ip;
+        flushReadyLogSessionIpUpdates();
+      });
+  }
+
+  function getClientInfo() {
+    const ip = resolvedClientIp || '';
     const ua = navigator.userAgent.toLowerCase();
     let device = 'ПК';
     if (ua.includes('mobile')) device = 'Мобильный';
@@ -1720,17 +2460,113 @@
   }
 
   function loadDataSilently() {
-    const loginVal = localStorage.getItem(AUTH_STORAGE_KEYS.savedLogin);
-    const dateRaw = localStorage.getItem(AUTH_STORAGE_KEYS.savedDate);
-    if (!loginVal || !dateRaw) return;
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); } catch (_error) { return; }
 
-    const passwordForServer = toServerDate(dateRaw);
-    if (!passwordForServer) return;
-    google.script.run.checkLogin(loginVal, passwordForServer, { silent: true });
+    google.script.run
+      .withSuccessHandler(response => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot)) return;
+        if (response && !response.error && !response.requiresSnils && response.authIdentity) {
+          currentAuthSession.serverCanFillTraining = response.canFillTraining === true;
+          const adminAllowed = Boolean(getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio));
+          currentAuthSession.canFillTraining = currentAuthSession.serverCanFillTraining || adminAllowed;
+          const identityKey = getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate);
+          try {
+            localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify({
+              identityKey,
+              allowed: currentAuthSession.canFillTraining,
+              serverAllowed: currentAuthSession.serverCanFillTraining
+            }));
+          } catch (_error) {}
+          setAttendanceEntryPanelVisible(currentAuthSession.canFillTraining);
+          return;
+        }
+        invalidateCurrentAuthSession();
+      })
+      .withFailureHandler(() => {
+        // Сетевой сбой не доказывает, что авторизация отозвана.
+        if (isCurrentAuthSnapshotActive(authSnapshot)) return;
+      })
+      .checkLogin(
+        authSnapshot.login, authSnapshot.password,
+        { silent: true, snilsVisible: true }, authSnapshot.snils,
+        authSnapshot.logSessionId, authSnapshot.adminFio
+      );
+  }
+
+  function getLogIdentityKey(login, birthDate) {
+    const normalizedLogin = normalizeAthleteSearchValue(login);
+    const normalizedBirthDate = toServerDate(birthDate) || '';
+    return normalizedLogin || normalizedBirthDate
+      ? `${normalizedLogin}|${normalizedBirthDate}`
+      : '';
+  }
+
+  function readTrainingFillAccessCache() {
+    try {
+      const value = localStorage.getItem(TRAINING_FILL_ACCESS_STORAGE_KEY);
+      const record = value ? JSON.parse(value) : null;
+      if (!record || typeof record.identityKey !== 'string' || typeof record.allowed !== 'boolean') return null;
+      return record;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function setAttendanceEntryPanelVisible(visible) {
+    if (attendanceEntryPanel) attendanceEntryPanel.style.display = visible ? '' : 'none';
+  }
+
+  function applyCachedTrainingFillAccess() {
+    const record = readTrainingFillAccessCache();
+    const savedIdentity = getSavedAuthIdentity();
+    const currentIdentityKey = getLogIdentityKey(savedIdentity.fio, savedIdentity.birthDate);
+    const cacheMatchesIdentity = Boolean(record && currentIdentityKey
+      && record.identityKey === currentIdentityKey);
+    // Старые записи кэша содержат только allowed; до добавления admin override
+    // это значение означало исключительно серверное разрешение.
+    const cachedServerAllowed = Boolean(cacheMatchesIdentity && (
+      typeof record.serverAllowed === 'boolean' ? record.serverAllowed : record.allowed === true
+    ));
+    const adminAllowed = Boolean(getDocumentAthleteAdminFioForIdentity(savedIdentity));
+    const allowed = cachedServerAllowed || adminAllowed;
+    setAttendanceEntryPanelVisible(allowed);
+    return allowed;
+  }
+
+  function clearTrainingFillAccessCache() {
+    localStorage.removeItem(TRAINING_FILL_ACCESS_STORAGE_KEY);
+    if (currentAuthSession) currentAuthSession.canFillTraining = false;
+    setAttendanceEntryPanelVisible(false);
+  }
+
+  function updateTrainingFillAccessFromAuth(response) {
+    if (!currentAuthSession || !currentAuthSession.identity) {
+      clearTrainingFillAccessCache();
+      return false;
+    }
+    const identityKey = getLogIdentityKey(currentAuthSession.identity.fio, currentAuthSession.identity.birthDate);
+    if (!identityKey) {
+      clearTrainingFillAccessCache();
+      return false;
+    }
+    currentAuthSession.serverCanFillTraining = Boolean(response && response.canFillTraining === true);
+    const adminAllowed = Boolean(getActiveDocumentAthleteAdminFio(currentAuthSession.adminFio));
+    currentAuthSession.canFillTraining = currentAuthSession.serverCanFillTraining || adminAllowed;
+    const record = {
+      identityKey,
+      allowed: currentAuthSession.canFillTraining,
+      serverAllowed: currentAuthSession.serverCanFillTraining
+    };
+    try {
+      localStorage.setItem(TRAINING_FILL_ACCESS_STORAGE_KEY, JSON.stringify(record));
+    } catch (_error) {}
+    setAttendanceEntryPanelVisible(record.allowed);
+    return record.allowed;
   }
 
   // Все события журнала проходят через одну очередь.
-  // Это сохраняет порядок: действие -> локальное сохранение -> следующее действие.
+  // Это сохраняет порядок поступления событий на сервер.
   let logQueue = Promise.resolve();
 
   function enqueueLog(task) {
@@ -1739,31 +2575,29 @@
     return run.catch(() => {});
   }
 
-  function logUserActionClient(action) {
+  function logUserActionClient(action, sessionId = LOG_SESSION_ID) {
     const text = String(action || '').trim();
     if (!text) return Promise.resolve();
-
     return enqueueLog(() => new Promise(resolve => {
       google.script.run
         .withSuccessHandler(() => resolve())
         .withFailureHandler(() => resolve())
-        .logUserAction(LOG_SESSION_ID, text);
+        .logUserAction(sessionId, text);
     }));
   }
 
-  function logUserResultClient(result) {
+  function logUserResultClient(result, sessionId = LOG_SESSION_ID) {
     const text = String(result || '').trim();
     if (!text) return Promise.resolve();
-
     return enqueueLog(() => new Promise(resolve => {
       google.script.run
         .withSuccessHandler(() => resolve())
         .withFailureHandler(() => resolve())
-        .logSessionResult(LOG_SESSION_ID, text);
+        .logSessionResult(sessionId, text);
     }));
   }
 
-  function logLocalDataClient(localData) {
+  function logLocalDataClient(localData, sessionId = LOG_SESSION_ID) {
     const text = String(localData || '').trim();
     if (!text) return Promise.resolve();
 
@@ -1771,22 +2605,7 @@
       google.script.run
         .withSuccessHandler(() => resolve())
         .withFailureHandler(() => resolve())
-        .logLocalData(LOG_SESSION_ID, text);
-    }));
-  }
-
-  function logLoginButtonClick(payload = {}) {
-    return enqueueLog(() => new Promise(resolve => {
-      google.script.run
-        .withSuccessHandler(() => resolve())
-        .withFailureHandler(() => resolve())
-        .logLoginButtonClick({
-          login: payload.login || '',
-          password: payload.password || '',
-          snils: payload.snils || '',
-          clientInfo: payload.clientInfo || {},
-          sessionId: LOG_SESSION_ID
-        });
+        .logLocalData(sessionId, text);
     }));
   }
 
@@ -1795,35 +2614,17 @@
   }
 
   function logSectionVisitClient(section) {
+    const sessionId = LOG_SESSION_ID;
     return enqueueLog(() => new Promise(resolve => {
       google.script.run
         .withSuccessHandler(() => resolve())
         .withFailureHandler(() => resolve())
-        .logSectionVisit(LOG_SESSION_ID, section);
+        .logSectionVisit(sessionId, section);
     }));
   }
 
   function logFillFormClickClient() {
     return logUserActionClient('Нажал: Заполнить форму');
-  }
-
-  async function logInitialPageOpen() {
-    const loginVal = dom.login.value.trim();
-    const passwordForServer = toServerDate(formatDateInput(dom.password.value, { finalizeYear: true }));
-    const snilsFormatted = formatSnilsInput(dom.snils.value);
-    const clientInfo = await getClientInfo();
-
-    return enqueueLog(() => new Promise(resolve => {
-      google.script.run
-        .withSuccessHandler(() => resolve())
-        .withFailureHandler(() => resolve())
-        .logPageOpen({
-          login: loginVal,
-          password: passwordForServer,
-          snils: snilsFormatted,
-          clientInfo
-        }, LOG_SESSION_ID);
-    }));
   }
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -1835,7 +2636,12 @@
     if (savedDate) dom.password.value = formatDateInput(savedDate);
     if (savedSnils) dom.snils.value = formatSnilsInput(savedSnils);
 
-    logInitialPageOpen();
+    // Панель может появиться сразу по кэшу предыдущей успешной проверки,
+    // но серверная авторизация ниже обязательно перепроверит актуальные права.
+    applyCachedTrainingFillAccess();
+    // Автоматическая процедура запускается при каждом открытии сайта.
+    // При пустых ФИО или дате она только создаст строку журнала, без авторизации.
+    loginDocs({ automatic: true });
   });
 
   const DOCUMENT_SECTION_GROUPS = CLIENT_CONFIG.documentSections.groups;
@@ -1849,7 +2655,33 @@
     return group ? { ...group, marker } : null;
   }
 
-  async function showDocsResult(response) {
+  function renderDocumentTemplateLink(headerTitle, fieldConfig) {
+    const config = fieldConfig || getFieldEditRule(headerTitle);
+    const fieldLink = config && config.link;
+    if (fieldLink && typeof fieldLink === 'object') {
+      const fieldUrl = typeof fieldLink.url === 'string' ? fieldLink.url.trim() : '';
+      const fieldLabel = typeof fieldLink.label === 'string' ? fieldLink.label.trim() : 'Открыть ссылку';
+      // Внешние ссылки этой конфигурации намеренно ограничены доменом sportregister.ru.
+      if (/^https:\/\/(?:www\.)?sportregister\.ru(?:\/|$)/i.test(fieldUrl)) {
+        return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" data-link-label="${escapeHtmlAttr(fieldLabel)}" href="${escapeHtmlAttr(fieldUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtmlAttr(fieldLabel)}">${escapeHtml(fieldLabel)} ↗</a>`;
+      }
+    }
+
+    const fileConfig = config && config.file;
+    const templateUrl = fileConfig && typeof fileConfig.templateUrl === 'string'
+      ? fileConfig.templateUrl.trim()
+      : '';
+    if (!/^https:\/\/disk\.yandex\.ru\/i\/[A-Za-z0-9_-]+\/?$/.test(templateUrl)) return '';
+
+    return ` <a class="document-template-link" data-document-column="${escapeHtmlAttr(headerTitle)}" data-link-label="Открыть шаблон документа" href="${escapeHtmlAttr(templateUrl)}" target="_blank" rel="noopener noreferrer" title="Открыть шаблон документа">Шаблон ↗</a>`;
+  }
+
+  async function showDocsResult(response, expectedSessionToken, authRequestStartedAt = null, responseReceivedAt = null) {
+    if (!currentAuthSession || currentAuthSession.sessionToken !== expectedSessionToken) return;
+    const renderStartedAt = performance.now();
+    if (Number.isFinite(responseReceivedAt)) {
+      console.info(`[AUTH_CLIENT][${Math.round(renderStartedAt - responseReceivedAt)}ms] Обработка ответа до начала построения карточки`);
+    }
     if (response.error) {
       setErrorMessage(response.error, 'error');
       stopAuthLoading();
@@ -1861,10 +2693,16 @@
     try {
       await loadEditConfig();
     } catch (_error) {
-      setErrorMessage('Не удалось загрузить правила редактирования.', 'error');
-      stopAuthLoading();
+      if (currentAuthSession && currentAuthSession.sessionToken === expectedSessionToken) {
+        setErrorMessage('Не удалось загрузить правила редактирования.', 'error');
+        stopAuthLoading();
+      }
       return;
     }
+    if (!currentAuthSession || currentAuthSession.sessionToken !== expectedSessionToken) return;
+
+    flushAllDocumentDraftSaves();
+    writeCurrentDocumentDraft();
 
     const header = response.header;
     const serverRow = response.row;
@@ -1885,6 +2723,7 @@
       draftKey
     };
 
+    const markupStartedAt = performance.now();
     let html = '';
 
     const sections = [];
@@ -1912,13 +2751,24 @@
         const bg = colors[i] || '';
         const style = bg ? `background:${bg};` : '';
         const rule = getFieldEditRule(header[i]);
-        const btnClass = rule.editable ? '' : 'non-editable';
-        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(cleanedTitle)}</span></div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', rule.editable, btnClass, rule)}</div></div>`;
+        const displayTitle = rule.displayTitle || cleanedTitle;
+        const editable = isDocumentFieldEditable(rule);
+        const btnClass = editable ? '' : 'non-editable';
+        html += `<div class="item"><div class="item-title"><span class="item-title-text">${escapeHtml(displayTitle)}${renderDocumentTemplateLink(header[i], rule)}</span>${renderCellHelpButton(i, rule, displayTitle)}</div><div class="item-value" style="${style}" data-col-index="${i}">${renderCellDisplayMarkup(i, serverRow[i] ?? '', editable, btnClass, rule)}</div></div>`;
       });
       html += '</div></section>';
     });
 
+    const markupBuiltAt = performance.now();
+    console.info(`[AUTH_CLIENT][${Math.round(markupBuiltAt - markupStartedAt)}ms] Построение HTML карточки документов`);
     document.getElementById('result').innerHTML = html;
+    const domInsertedAt = performance.now();
+    console.info(`[AUTH_CLIENT][${Math.round(domInsertedAt - markupBuiltAt)}ms] Вставка карточки в DOM`);
+    if (Number.isFinite(authRequestStartedAt)) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        console.info(`[AUTH_CLIENT][${Math.round(performance.now() - authRequestStartedAt)}ms] Прошло два кадра после ответа сервера`);
+      }));
+    }
     stopAuthLoading();
   }
 
@@ -1941,9 +2791,10 @@
       edit: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>',
       save: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>',
       cancel: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
-      help: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.1 9a3 3 0 1 1 5.8 1c-.7 1.2-2.4 1.7-2.4 3"/><path d="M12 17h.01"/><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>',
       attach: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>',
-      file: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>'
+      file: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>',
+      copy: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>',
+      download: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>'
     };
     return icons[name] || '';
   }
@@ -1957,20 +2808,426 @@
   }
 
   function getFieldDescription(rule) {
-    const parts = [];
-    if (rule.description) parts.push(rule.description);
-    if (rule.example) parts.push(`Пример: ${rule.example}`);
-    if (rule.required) parts.push('Обязательное поле.');
-    return parts.join(' ');
+    return rule && typeof rule.description === 'string' ? rule.description.trim() : '';
   }
 
-  function renderCellHelpButton(colIndex, rule) {
-    const description = getFieldDescription(rule) || 'Нет дополнительного описания.';
-    return `<div class="cell-edit-help"><button type="button" class="attendance-icon-btn cell-edit-btn" data-col-index="${colIndex}" data-mode="help" title="Описание" aria-label="Описание поля" aria-expanded="false">${iconSvg('help')}</button><div class="cell-help-popover" role="note">${escapeHtml(description)}</div></div>`;
+  function renderCellHelpButton(colIndex, rule, displayTitle) {
+    const description = getFieldDescription(rule);
+    const image = typeof rule.image === 'string' ? rule.image.trim() : '';
+    const instruction = typeof rule.instruction === 'string' ? rule.instruction.trim() : '';
+    if (!description && !image && !instruction) return '';
+    const title = String(displayTitle || '').trim();
+    const ariaLabel = title ? 'Открыть описание и инструкцию: ' + title : 'Открыть описание и инструкцию поля';
+    const titleAttribute = description ? ' title="' + escapeHtmlAttr(description) + '"' : '';
+    return '<div class="cell-title-help-actions"><div class="cell-edit-help cell-title-help">' +
+      '<button type="button" class="cell-help-trigger" data-col-index="' + colIndex +
+      '" data-mode="help" data-help-title="' + escapeHtmlAttr(title) +
+      '" aria-label="' + escapeHtmlAttr(ariaLabel) + '"' + titleAttribute +
+      ' aria-haspopup="dialog" aria-controls="field-help-dialog" aria-expanded="false">?</button>' +
+      '</div></div>';
   }
 
-  function renderCellViewActions(colIndex, editable = true, extraClass = '', rule = {}) {
-    return `<div class="cell-edit-actions cell-view-actions">${renderCellEditButton(colIndex, editable, extraClass, rule)}${renderCellHelpButton(colIndex, rule)}</div>`;
+  let fieldHelpDialog = null;
+  let fieldHelpActiveTrigger = null;
+  let fieldHelpZoom = null;
+  let fieldHelpPreviousRootOverflow = '';
+
+  function getSafeFieldHelpImageUrl(value) {
+    const source = String(value || '').trim();
+    if (!source) return '';
+    try {
+      const url = new URL(source, window.location.href);
+      return url.protocol === 'https:' ? url.href : '';
+    } catch (error) {
+      return '';
+    }
+  }
+
+  function ensureFieldHelpDialog() {
+    if (fieldHelpDialog) return fieldHelpDialog;
+
+    const dialog = document.createElement('dialog');
+    dialog.className = 'field-help-dialog';
+    dialog.id = 'field-help-dialog';
+    dialog.setAttribute('aria-labelledby', 'field-help-dialog-title');
+    dialog.innerHTML =
+      '<div class="field-help-dialog-inner">' +
+        '<div class="field-help-dialog-header">' +
+          '<h2 class="field-help-dialog-title" id="field-help-dialog-title"></h2>' +
+          '<button type="button" class="field-help-close" aria-label="Закрыть">×</button>' +
+        '</div>' +
+        '<div class="field-help-dialog-scroll">' +
+          '<div class="field-help-description" hidden></div>' +
+          '<div class="field-help-image-frame" hidden><img class="field-help-image" alt="" draggable="false"></div>' +
+          '<section class="field-help-instruction-wrap" hidden>' +
+            '<h3>Инструкция</h3>' +
+            '<div class="field-help-instruction"></div>' +
+          '</section>' +
+        '</div>' +
+      '</div>';
+
+    document.body.appendChild(dialog);
+
+    const closeButton = dialog.querySelector('.field-help-close');
+    const imageFrame = dialog.querySelector('.field-help-image-frame');
+    const image = dialog.querySelector('.field-help-image');
+
+    closeButton.addEventListener('click', function() {
+      if (dialog.open) dialog.close();
+    });
+
+    dialog.addEventListener('click', function(event) {
+      if (event.target === dialog) {
+        if (dialog.open) dialog.close();
+        return;
+      }
+
+      const zoom = fieldHelpZoom;
+      if (zoom && event.target !== zoom.image) {
+        resetFieldHelpImage(true);
+      }
+    });
+
+    dialog.addEventListener('close', function() {
+      resetFieldHelpImage(true);
+      document.documentElement.classList.remove('field-help-open');
+      document.documentElement.style.overflow = fieldHelpPreviousRootOverflow;
+      fieldHelpPreviousRootOverflow = '';
+      if (fieldHelpActiveTrigger) {
+        fieldHelpActiveTrigger.setAttribute('aria-expanded', 'false');
+        if (fieldHelpActiveTrigger.isConnected) {
+          try { fieldHelpActiveTrigger.focus({ preventScroll: true }); }
+          catch (error) { fieldHelpActiveTrigger.focus(); }
+        }
+      }
+      fieldHelpActiveTrigger = null;
+    });
+
+    image.addEventListener('load', function() {
+      imageFrame.hidden = !image.getAttribute('src');
+    });
+    image.addEventListener('error', function() {
+      imageFrame.hidden = true;
+    });
+
+    image.addEventListener('wheel', function(event) {
+      if (!dialog.open || !image.getAttribute('src')) return;
+      event.preventDefault();
+      const zoom = fieldHelpZoom || activateFieldHelpImageZoom();
+      if (!zoom || zoom.resetting) return;
+      if (zoom.timer) {
+        window.clearTimeout(zoom.timer);
+        zoom.timer = null;
+      }
+      const factor = Math.exp(-event.deltaY * 0.0015);
+      const nextScale = Math.max(0.5, Math.min(6, zoom.scale * factor));
+      setFieldHelpZoomAround(zoom, nextScale, event.clientX, event.clientY);
+    }, { passive: false });
+
+    image.addEventListener('pointerenter', function(event) {
+      if (event.pointerType !== 'mouse' || !fieldHelpZoom) return;
+      if (fieldHelpZoom.timer) {
+        window.clearTimeout(fieldHelpZoom.timer);
+        fieldHelpZoom.timer = null;
+      }
+    });
+
+    image.addEventListener('pointerleave', function(event) {
+      if (event.pointerType === 'mouse') scheduleFieldHelpImageReset();
+    });
+
+    image.addEventListener('pointerdown', function(event) {
+      if (!dialog.open || !image.getAttribute('src')) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.preventDefault();
+
+      const zoom = fieldHelpZoom || activateFieldHelpImageZoom();
+      if (!zoom || zoom.resetting) return;
+      if (zoom.timer) {
+        window.clearTimeout(zoom.timer);
+        zoom.timer = null;
+      }
+
+      zoom.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, type: event.pointerType });
+      try { image.setPointerCapture(event.pointerId); } catch (error) {}
+
+      if (event.pointerType === 'mouse') {
+        zoom.drag = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          startOffsetX: zoom.x,
+          startOffsetY: zoom.y
+        };
+        image.classList.add('is-dragging');
+      } else if (event.pointerType === 'touch' && zoom.pointers.size >= 2) {
+        zoom.pinchStarted = true;
+        zoom.pinch = getFieldHelpPinchSnapshot(zoom);
+      }
+    });
+
+    image.addEventListener('pointermove', function(event) {
+      const zoom = fieldHelpZoom;
+      if (!zoom || zoom.resetting || !zoom.pointers.has(event.pointerId)) return;
+      const previous = zoom.pointers.get(event.pointerId);
+      const current = { x: event.clientX, y: event.clientY, type: event.pointerType };
+      zoom.pointers.set(event.pointerId, current);
+
+      if (event.pointerType === 'mouse' && zoom.drag && zoom.drag.pointerId === event.pointerId) {
+        zoom.x = zoom.drag.startOffsetX + current.x - zoom.drag.startX;
+        zoom.y = zoom.drag.startOffsetY + current.y - zoom.drag.startY;
+        applyFieldHelpImageTransform(zoom);
+        return;
+      }
+
+      if (event.pointerType !== 'touch') return;
+      if (zoom.pointers.size >= 2) {
+        const points = Array.from(zoom.pointers.values()).slice(0, 2);
+        const center = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+        const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+        if (!zoom.pinch) {
+          zoom.pinch = { center: center, distance: distance, scale: zoom.scale };
+        } else {
+          const previousCenter = zoom.pinch.center;
+          const ratio = zoom.pinch.distance > 0 ? distance / zoom.pinch.distance : 1;
+          const nextScale = Math.max(0.5, Math.min(6, zoom.pinch.scale * ratio));
+          setFieldHelpZoomAround(zoom, nextScale, previousCenter.x, previousCenter.y);
+          zoom.x += center.x - previousCenter.x;
+          zoom.y += center.y - previousCenter.y;
+          applyFieldHelpImageTransform(zoom);
+          zoom.pinch = { center: center, distance: distance, scale: zoom.scale };
+        }
+      } else {
+        zoom.pinch = null;
+        if (zoom.pinchStarted) {
+          zoom.x += current.x - previous.x;
+          zoom.y += current.y - previous.y;
+          applyFieldHelpImageTransform(zoom);
+        }
+      }
+    });
+
+    image.addEventListener('pointerup', finishFieldHelpImagePointer);
+    image.addEventListener('pointercancel', finishFieldHelpImagePointer);
+
+    fieldHelpDialog = dialog;
+    return dialog;
+  }
+
+  function openFieldHelpDialog(button, rule) {
+    const dialog = ensureFieldHelpDialog();
+    resetFieldHelpImage(true);
+
+    const title = String(button.dataset.helpTitle || 'Описание поля').trim();
+    const description = getFieldDescription(rule);
+    const instruction = typeof rule.instruction === 'string' ? rule.instruction : '';
+    const imageUrl = getSafeFieldHelpImageUrl(rule.image);
+
+    dialog.querySelector('.field-help-dialog-title').textContent = title;
+    const descriptionNode = dialog.querySelector('.field-help-description');
+    descriptionNode.textContent = description;
+    descriptionNode.hidden = !description;
+
+    const instructionWrap = dialog.querySelector('.field-help-instruction-wrap');
+    const instructionNode = dialog.querySelector('.field-help-instruction');
+    instructionNode.textContent = instruction;
+    instructionWrap.hidden = !instruction.trim();
+
+    const imageFrame = dialog.querySelector('.field-help-image-frame');
+    const image = dialog.querySelector('.field-help-image');
+    image.alt = title;
+    if (imageUrl) {
+      imageFrame.hidden = false;
+      image.src = imageUrl;
+      if (image.complete) imageFrame.hidden = image.naturalWidth === 0;
+    } else {
+      imageFrame.hidden = true;
+      image.removeAttribute('src');
+    }
+
+    if (fieldHelpActiveTrigger && fieldHelpActiveTrigger !== button) {
+      fieldHelpActiveTrigger.setAttribute('aria-expanded', 'false');
+    }
+    fieldHelpActiveTrigger = button;
+    button.setAttribute('aria-expanded', 'true');
+
+    const scrollArea = dialog.querySelector('.field-help-dialog-scroll');
+    scrollArea.scrollTop = 0;
+    if (!dialog.open) {
+      fieldHelpPreviousRootOverflow = document.documentElement.style.overflow;
+      document.documentElement.style.overflow = 'hidden';
+      document.documentElement.classList.add('field-help-open');
+      dialog.showModal();
+    }
+    dialog.querySelector('.field-help-close').focus();
+  }
+
+  function activateFieldHelpImageZoom() {
+    const dialog = fieldHelpDialog;
+    if (!dialog || !dialog.open) return null;
+    const image = dialog.querySelector('.field-help-image');
+    const frame = dialog.querySelector('.field-help-image-frame');
+    if (!image || !frame || !frame.contains(image)) return null;
+
+    const rect = image.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+
+    const placeholder = document.createElement('span');
+    placeholder.className = 'field-help-image-placeholder';
+    placeholder.style.width = rect.width + 'px';
+    placeholder.style.height = rect.height + 'px';
+    frame.insertBefore(placeholder, image);
+
+    const zoom = {
+      image: image,
+      frame: frame,
+      placeholder: placeholder,
+      base: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      scale: 1,
+      x: 0,
+      y: 0,
+      timer: null,
+      restoreTimer: null,
+      transitionHandler: null,
+      resetting: false,
+      pointers: new Map(),
+      drag: null,
+      pinch: null,
+      pinchStarted: false
+    };
+
+    fieldHelpZoom = zoom;
+    image.classList.add('is-zoomed');
+    image.style.left = rect.left + 'px';
+    image.style.top = rect.top + 'px';
+    image.style.width = rect.width + 'px';
+    image.style.height = rect.height + 'px';
+    image.style.zIndex = '10001';
+    image.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    dialog.appendChild(image);
+    return zoom;
+  }
+
+  function applyFieldHelpImageTransform(zoom) {
+    zoom.image.style.transform =
+      'translate3d(' + zoom.x + 'px, ' + zoom.y + 'px, 0) scale(' + zoom.scale + ')';
+  }
+
+  function setFieldHelpZoomAround(zoom, nextScale, pivotX, pivotY) {
+    const boundedScale = Math.max(0.5, Math.min(6, nextScale));
+    const factor = boundedScale / zoom.scale;
+    const centerX = zoom.base.left + zoom.base.width / 2;
+    const centerY = zoom.base.top + zoom.base.height / 2;
+    zoom.x = (pivotX - centerX) - (pivotX - centerX - zoom.x) * factor;
+    zoom.y = (pivotY - centerY) - (pivotY - centerY - zoom.y) * factor;
+    zoom.scale = boundedScale;
+    applyFieldHelpImageTransform(zoom);
+  }
+
+  function getFieldHelpPinchSnapshot(zoom) {
+    const points = Array.from(zoom.pointers.values()).slice(0, 2);
+    if (points.length < 2) return null;
+    return {
+      center: { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 },
+      distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y),
+      scale: zoom.scale
+    };
+  }
+
+  function finishFieldHelpImagePointer(event) {
+    const zoom = fieldHelpZoom;
+    if (!zoom) return;
+    zoom.pointers.delete(event.pointerId);
+
+    if (event.pointerType === 'touch') {
+      zoom.pinch = null;
+      if (zoom.pointers.size === 0) resetFieldHelpImage(true);
+      return;
+    }
+
+    if (zoom.drag && zoom.drag.pointerId === event.pointerId) {
+      zoom.drag = null;
+      zoom.image.classList.remove('is-dragging');
+    }
+    const rect = zoom.image.getBoundingClientRect();
+    const outside = event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom;
+    if (outside) scheduleFieldHelpImageReset();
+  }
+
+  function scheduleFieldHelpImageReset() {
+    const zoom = fieldHelpZoom;
+    if (!zoom || zoom.resetting || zoom.pointers.size > 0) return;
+    if (zoom.timer) window.clearTimeout(zoom.timer);
+    const configuredDelayMs = Number(CLIENT_CONFIG.timings.fieldHelpImageResetDelayMs);
+    const delayMs = Number.isFinite(configuredDelayMs) && configuredDelayMs >= 0
+      ? configuredDelayMs
+      : 2000;
+    zoom.timer = window.setTimeout(function() {
+      zoom.timer = null;
+      resetFieldHelpImage(false);
+    }, delayMs);
+  }
+
+  function resetFieldHelpImage(immediate) {
+    const zoom = fieldHelpZoom;
+    if (!zoom) return;
+    if (zoom.timer) window.clearTimeout(zoom.timer);
+    zoom.timer = null;
+
+    if (!immediate && !zoom.resetting) {
+      zoom.resetting = true;
+      zoom.image.classList.add('is-resetting');
+      zoom.image.classList.remove('is-dragging');
+      zoom.transitionHandler = function() {
+        finishFieldHelpImageZoom(zoom);
+      };
+      zoom.image.addEventListener('transitionend', zoom.transitionHandler, { once: true });
+      zoom.image.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      zoom.restoreTimer = window.setTimeout(function() {
+        finishFieldHelpImageZoom(zoom);
+      }, 450);
+      return;
+    }
+
+    finishFieldHelpImageZoom(zoom);
+  }
+
+  function finishFieldHelpImageZoom(zoom) {
+    if (zoom.restoreTimer) window.clearTimeout(zoom.restoreTimer);
+    zoom.restoreTimer = null;
+    if (zoom.transitionHandler) {
+      zoom.image.removeEventListener('transitionend', zoom.transitionHandler);
+      zoom.transitionHandler = null;
+    }
+    if (zoom.placeholder.parentNode) {
+      zoom.frame.insertBefore(zoom.image, zoom.placeholder);
+      zoom.placeholder.remove();
+    }
+    zoom.image.classList.remove('is-zoomed', 'is-dragging', 'is-resetting');
+    zoom.image.style.removeProperty('position');
+    zoom.image.style.removeProperty('left');
+    zoom.image.style.removeProperty('top');
+    zoom.image.style.removeProperty('width');
+    zoom.image.style.removeProperty('height');
+    zoom.image.style.removeProperty('z-index');
+    zoom.image.style.removeProperty('transform');
+    if (fieldHelpZoom === zoom) fieldHelpZoom = null;
+  }
+
+  function renderCellValueActionButton(colIndex, value, rule = {}) {
+    const isFile = rule.special === 'file';
+    const fileState = currentDocsRow.fileStates && currentDocsRow.fileStates[colIndex];
+    const isUploading = Boolean(currentDocsRow.attachmentUploads && currentDocsRow.attachmentUploads[colIndex]);
+    const hasFile = Boolean(fileState && fileState.hasFile);
+    const mode = isFile ? 'download' : 'copy';
+    const label = isFile ? 'Скачать файл' : 'Копировать значение';
+    const disabled = isFile ? (!hasFile || isUploading) : !String(value ?? '').trim();
+    return `<button type="button" class="attendance-icon-btn cell-edit-btn" data-col-index="${colIndex}" data-mode="${mode}" title="${label}" aria-label="${label}" ${disabled ? 'disabled' : ''}>${iconSvg(isFile ? 'download' : 'copy')}</button>`;
+  }
+
+  function renderCellViewActions(colIndex, editable = true, extraClass = '', rule = {}, value = '') {
+    return `<div class="cell-edit-actions cell-view-actions">${renderCellEditButton(colIndex, editable, extraClass, rule)}${renderCellValueActionButton(colIndex, value, rule)}</div>`;
   }
 
   function renderCellEditActions(colIndex) {
@@ -1988,7 +3245,7 @@
         ? '<div class="file-status is-uploading" role="status" aria-live="polite">Загрузка файла…</div>'
         : `<div class="file-status${hasFile ? ' has-file' : ''}" title="${fileLabel}">${hasFile ? `<button type="button" class="file-status-link file-open-btn" data-col-index="${colIndex}" aria-label="Открыть прикреплённый файл">${fileContent}</button>` : fileContent}</div>`
       : `<span class="cell-value-text">${escapeHtml(value)}</span>`;
-    return `<div class="cell-edit-shell" tabindex="0"><div class="cell-editor"><div class="cell-value-display">${display}<span class="cell-action-reserve" aria-hidden="true"></span></div></div>${renderCellViewActions(colIndex, editable, extraClass, rule)}</div>`;
+    return `<div class="cell-edit-shell" tabindex="0"><div class="cell-editor"><div class="cell-value-display">${display}<span class="cell-action-reserve" aria-hidden="true"></span></div></div>${renderCellViewActions(colIndex, editable, extraClass, rule, value)}</div>`;
   }
 
   const CELL_EDIT_GEOMETRY_PROPERTIES = [
@@ -2029,13 +3286,18 @@
     const bg = currentDocsRow.colors[colIndex] || '';
     const style = bg ? `background:${bg};` : '';
     const rule = getFieldEditRule(currentDocsRow.header[colIndex]);
-    const btnClass = rule.editable ? '' : 'non-editable';
-    cell.innerHTML = renderCellDisplayMarkup(colIndex, value, rule.editable, btnClass, rule);
+    const editable = isDocumentFieldEditable(rule);
+    const btnClass = editable ? '' : 'non-editable';
+    cell.innerHTML = renderCellDisplayMarkup(colIndex, value, editable, btnClass, rule);
     cell.setAttribute('style', style);
   }
 
   function openAttachmentFile(colIndex) {
     const columnName = currentDocsRow.header[colIndex];
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
+    const docsRowSnapshot = currentDocsRow;
     const openedWindow = window.open('', '_blank');
     if (!openedWindow) {
       showToast('Браузер заблокировал открытие файла. Разрешите всплывающие окна для сайта.', 'error');
@@ -2044,13 +3306,17 @@
     openedWindow.document.title = 'Загрузка файла…';
     google.script.run
       .withSuccessHandler(file => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) {
+          openedWindow.close();
+          return;
+        }
         try {
           const binary = atob(file.base64);
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
           const objectUrl = URL.createObjectURL(new Blob([bytes], { type: file.mimeType || 'application/octet-stream' }));
           openedWindow.location.replace(objectUrl);
-          logUserActionClient(`Открыл файл: ${getLogFieldName(columnName)}`);
+          logUserActionClient(`Открыл файл: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
           setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
         } catch (error) {
           openedWindow.close();
@@ -2059,9 +3325,109 @@
       })
       .withFailureHandler(error => {
         openedWindow.close();
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         showToast(`Ошибка: ${(error && error.message) || 'Не удалось открыть файл.'}`, 'error');
       })
-      .getDocumentAttachmentContent(dom.login.value.trim(), toServerDate(dom.password.value), dom.snils.value.trim(), columnName);
+      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
+  }
+
+  async function copyDocumentCellValue(colIndex, button) {
+    const docsRowSnapshot = currentDocsRow;
+    const columnName = docsRowSnapshot.header[colIndex];
+    const value = String(docsRowSnapshot.serverRow[colIndex] ?? '');
+    if (!columnName || !value.trim()) return;
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
+
+    if (button) button.disabled = true;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(value);
+        } catch (_) {
+          const fallback = document.createElement('textarea');
+          fallback.value = value;
+          fallback.setAttribute('readonly', '');
+          fallback.style.position = 'fixed';
+          fallback.style.opacity = '0';
+          document.body.appendChild(fallback);
+          fallback.select();
+          const copied = document.execCommand('copy');
+          fallback.remove();
+          if (!copied) throw new Error('Не удалось скопировать значение.');
+        }
+      } else {
+        const fallback = document.createElement('textarea');
+        fallback.value = value;
+        fallback.setAttribute('readonly', '');
+        fallback.style.position = 'fixed';
+        fallback.style.opacity = '0';
+        document.body.appendChild(fallback);
+        fallback.select();
+        const copied = document.execCommand('copy');
+        fallback.remove();
+        if (!copied) throw new Error('Не удалось скопировать значение.');
+      }
+      logUserActionClient(`Скопировал значение: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+      showToast('Значение скопировано');
+    } catch (error) {
+      showToast(`Ошибка: ${error && error.message ? error.message : 'Не удалось скопировать значение.'}`, 'error');
+    } finally {
+      if (button && button.isConnected) button.disabled = false;
+    }
+  }
+
+  function downloadAttachmentFile(colIndex, button) {
+    const columnName = currentDocsRow.header[colIndex];
+    const fileState = currentDocsRow.fileStates && currentDocsRow.fileStates[colIndex];
+    const isUploading = Boolean(currentDocsRow.attachmentUploads && currentDocsRow.attachmentUploads[colIndex]);
+    if (!columnName || !fileState || !fileState.hasFile || isUploading) return;
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
+    const docsRowSnapshot = currentDocsRow;
+
+    if (button) button.disabled = true;
+    logUserActionClient(`Нажал: Скачать файл — ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+    google.script.run
+      .withSuccessHandler(file => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) {
+          if (button && button.isConnected) button.disabled = false;
+          return;
+        }
+        try {
+          if (!file || !file.base64) throw new Error('Содержимое файла не получено.');
+          const binary = atob(file.base64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          const blob = new Blob([bytes], { type: file.mimeType || 'application/octet-stream' });
+          const objectUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = objectUrl;
+          link.download = String(file.fileName || 'document');
+          link.style.display = 'none';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(objectUrl), UI_TIMINGS.attachmentObjectUrlLifetimeMs);
+          logUserResultClient(`Скачивание начато: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+          showToast(`Скачивание файла «${file.fileName || 'документ'}» начато.`);
+        } catch (error) {
+          logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+          showToast(`Ошибка: ${error && error.message ? error.message : 'Не удалось скачать файл.'}`, 'error');
+        } finally {
+          if (button && button.isConnected) button.disabled = false;
+        }
+      })
+      .withFailureHandler(error => {
+        if (button && button.isConnected) button.disabled = false;
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
+        const message = error && error.message ? error.message : 'Не удалось скачать файл.';
+        logUserResultClient(`Ошибка скачивания: ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
+        showToast(`Ошибка: ${message}`, 'error');
+      })
+      .getDocumentAttachmentContent(authSnapshot.login, authSnapshot.password, authSnapshot.snils, columnName);
   }
 
   function showAttachmentReplacementDialog(onConfirm) {
@@ -2088,8 +3454,13 @@
   function handleAttachmentClick(colIndex) {
     const columnName = currentDocsRow.header[colIndex];
     if (!columnName) return;
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
+    const docsRowSnapshot = currentDocsRow;
+    const fieldRule = getFieldEditRule(columnName);
 
-    logUserActionClient(`Нажал: Прикрепить файл — ${getLogFieldName(columnName)}`);
+    logUserActionClient(`Нажал: Прикрепить файл — ${getLogFieldName(columnName)}`, authSnapshot.logSessionId);
     const openFileSelector = () => {
       const form = document.createElement('form');
       form.style.display = 'none';
@@ -2100,10 +3471,16 @@
         input.value = value;
         form.appendChild(input);
       };
-      addHiddenField('login', dom.login.value.trim());
-      addHiddenField('password', toServerDate(dom.password.value));
-      addHiddenField('snils', dom.snils.value.trim());
+      addHiddenField('login', authSnapshot.login);
+      addHiddenField('password', authSnapshot.password);
+      addHiddenField('snils', authSnapshot.snils);
+      addHiddenField('adminAccessToken', authSnapshot.adminAccessToken || '');
       addHiddenField('columnName', columnName);
+      addHiddenField('sourceRowIndex', docsRowSnapshot.sourceRowIndex || '');
+
+      // Один ID связывает исходную отправку и все её сетевые повторы.
+      const uploadRequestId = 'att_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
+      addHiddenField('uploadRequestId', uploadRequestId);
 
       const fileInput = document.createElement('input');
       fileInput.type = 'file';
@@ -2116,30 +3493,187 @@
           form.remove();
           return;
         }
-        if (!currentDocsRow.attachmentUploads) currentDocsRow.attachmentUploads = {};
-        currentDocsRow.attachmentUploads[colIndex] = true;
-        const cell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
+        // Срок может истечь, пока открыто системное окно выбора файла.
+        // Повторно проверяем пометку непосредственно перед отправкой.
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) {
+          form.remove();
+          return;
+        }
+        const activeAdminFio = getActiveDocumentAthleteAdminFio(authSnapshot.adminFio);
+        if (fieldRule.editable === 'admin' && !activeAdminFio) {
+          form.remove();
+          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
+          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+          showToast('Срок административного доступа истёк. Войдите через администратора заново.', 'error');
+          return;
+        }
+        const adminAccessToken = activeAdminFio
+          ? String(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY) || '').trim()
+          : '';
+        const adminAccessTokenInput = form.querySelector('input[name="adminAccessToken"]');
+        if (adminAccessTokenInput) adminAccessTokenInput.value = adminAccessToken;
+        if (!docsRowSnapshot.attachmentUploads) docsRowSnapshot.attachmentUploads = {};
+        docsRowSnapshot.attachmentUploads[colIndex] = true;
+        const cell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
         if (cell) renderCellDisplay(cell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-        google.script.run
-          .withSuccessHandler(response => {
-            form.remove();
-            delete currentDocsRow.attachmentUploads[colIndex];
-            if (currentDocsRow.fileStates) currentDocsRow.fileStates[colIndex] = (response && response.fileState) || { hasFile: true };
-            const resultCell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
-            if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-            logUserResultClient(`Файл загружен: ${getLogFieldName(columnName)}`);
-            showToast(`Файл «${(response && response.fileName) || 'документ'}» загружен.`);
-          })
-          .withFailureHandler(error => {
-            form.remove();
-            delete currentDocsRow.attachmentUploads[colIndex];
-            const resultCell = document.querySelector(`.item-value[data-col-index="${colIndex}"]`);
-            if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
-            const message = error && error.message ? error.message : 'Не удалось загрузить файл.';
-            logUserResultClient(`Ошибка загрузки файла: ${getLogFieldName(columnName)}`);
-            showToast(`Ошибка: ${message}`, 'error');
-          })
-          .uploadDocumentAttachment(form);
+
+        let finished = false;
+        let uploadCallCount = 0;
+        let networkFailureCount = 0;
+        let statusFailureCount = 0;
+        let pendingCheckCount = 0;
+
+        const isTransportFailure = error => {
+          const message = String(error && error.message || error || '');
+          return /failed to fetch|networkerror|network request failed|connection.*lost/i.test(message);
+        };
+
+        let networkToast = null;
+        let latestConfirmedCopies = 0;
+        const selectedFileName = String(fileInput.files[0] && fileInput.files[0].name || 'документ');
+        const getUploadFileName = response => String((response && response.fileName) || selectedFileName || 'документ');
+
+        const closeNetworkToast = () => {
+          if (networkToast) closeToast(networkToast);
+          networkToast = null;
+        };
+
+        const finishFailure = error => {
+          if (finished) return;
+          finished = true;
+          closeNetworkToast();
+          form.remove();
+          delete docsRowSnapshot.attachmentUploads[colIndex];
+          if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
+          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
+          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+          const copies = Math.max(0, Math.min(2, Number(error && error.attachmentCopies) || 0));
+          const message = 'Не удалось прикрепить файл «' + getUploadFileName() + '». (' + copies + '/2)';
+          logUserResultClient(message, authSnapshot.logSessionId);
+          showToast(message, 'error');
+        };
+
+        const finishStillProcessing = () => {
+          if (finished) return;
+          finished = true;
+          closeNetworkToast();
+          form.remove();
+          delete docsRowSnapshot.attachmentUploads[colIndex];
+          if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
+          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
+          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+          const message = 'Файл «' + getUploadFileName() + '» ещё обрабатывается (' + latestConfirmedCopies + '/2).';
+          logUserResultClient(message, authSnapshot.logSessionId);
+          showToast(message, 'warning');
+        };
+
+        const finishSuccess = response => {
+          if (finished) return;
+          finished = true;
+          closeNetworkToast();
+          form.remove();
+          delete docsRowSnapshot.attachmentUploads[colIndex];
+          if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
+
+          if (currentDocsRow.fileStates) {
+            currentDocsRow.fileStates[colIndex] = (response && response.fileState) || { hasFile: true };
+          }
+          const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
+          if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
+
+          const copies = response && response.yandexBackupOk === false ? 1 : 2;
+          const message = 'Файл «' + getUploadFileName(response) + '»' +
+            (copies === 2 ? ' успешно прикреплён. ' : ' прикреплён. ') +
+            '(' + copies + '/2)';
+          logUserResultClient(message, authSnapshot.logSessionId);
+          showToast(message, copies === 2 ? 'success' : 'warning');
+        };
+
+        const checkUploadStatus = () => {
+          if (finished) return;
+          google.script.run
+            .withSuccessHandler(status => {
+              statusFailureCount = 0;
+              if (status && status.status === 'complete') {
+                finishSuccess(status.result);
+                return;
+              }
+              if (status && status.status === 'failed') {
+                finishFailure({
+                  message: status.message || 'Не удалось сохранить файл.',
+                  attachmentCopies: status.copies
+                });
+                return;
+              }
+              if (status && status.status === 'pending') {
+                latestConfirmedCopies = Math.max(latestConfirmedCopies, Number(status.copies) || 0);
+                pendingCheckCount++;
+                if (pendingCheckCount <= 30) {
+                  setTimeout(checkUploadStatus, 2000);
+                } else {
+                  finishStillProcessing();
+                }
+                return;
+              }
+
+              if (status && status.status === 'missing') {
+                // Сервер не получил предыдущий запрос. Повторяем передачу того же выбранного файла.
+                if (uploadCallCount < 3) {
+                  setTimeout(startUpload, 500);
+                } else {
+                  finishFailure({ message: 'Запрос не дошёл до сервера.', attachmentCopies: 0 });
+                }
+                return;
+              }
+
+              finishStillProcessing();
+            })
+            .withFailureHandler(error => {
+              if (isTransportFailure(error) && statusFailureCount < 5) {
+                statusFailureCount++;
+                setTimeout(checkUploadStatus, 1200);
+                return;
+              }
+              finishStillProcessing();
+            })
+            .getAttachmentUploadRequestStatus(
+              uploadRequestId,
+              authSnapshot.login,
+              authSnapshot.password,
+              authSnapshot.snils
+            );
+        };
+
+        const startUpload = () => {
+          if (finished) return;
+          uploadCallCount++;
+          google.script.run
+            .withSuccessHandler(response => {
+              if (response && response.pending) {
+                setTimeout(checkUploadStatus, 900);
+                return;
+              }
+              finishSuccess(response);
+            })
+            .withFailureHandler(error => {
+              if (isTransportFailure(error)) {
+                networkFailureCount++;
+                if (networkFailureCount === 1) {
+                  networkToast = showToast('Проверяю результат прикрепления файла…', 'loading', false);
+                }
+                // Даже после последней повторной отправки сначала проверяем,
+                // не успел ли сервер сохранить файл без возврата ответа.
+                setTimeout(checkUploadStatus, Math.min(1000 * networkFailureCount, 3000));
+                return;
+              }
+              // Сервер мог сохранить одну или обе копии до возникновения ошибки.
+              // Получаем подтверждённый счётчик из записи операции.
+              setTimeout(checkUploadStatus, 0);
+            })
+            .uploadDocumentAttachment(form);
+        };
+
+        startUpload();
       }, { once: true });
       fileInput.click();
     };
@@ -2155,13 +3689,34 @@
   document.addEventListener('click', function(e) {
     const supportsHover = window.matchMedia && window.matchMedia('(hover: hover)').matches;
     if (!supportsHover) {
-      const cell = e.target.closest('.item-value');
-      const hasViewActions = cell && cell.querySelector('.cell-view-actions');
-      document.querySelectorAll('.item-value.is-actions-active').forEach(node => {
-        if (node !== cell) node.classList.remove('is-actions-active');
+      const row = e.target.closest('.item');
+      document.querySelectorAll('.item.is-actions-active').forEach(node => {
+        if (node !== row) node.classList.remove('is-actions-active');
       });
-      if (hasViewActions) cell.classList.add('is-actions-active');
-      else if (!cell) document.querySelectorAll('.item-value.is-actions-active').forEach(node => node.classList.remove('is-actions-active'));
+      if (row && row.querySelector('.cell-title-help-actions, .cell-view-actions')) {
+        row.classList.add('is-actions-active');
+      }
+    }
+
+    // Переход к внешнему шаблону — тоже действие текущей авторизованной сессии.
+    // Ссылка остаётся обычным target="_blank": запись в журнал не блокирует открытие вкладки.
+    const templateLink = e.target.closest('.document-template-link');
+    if (templateLink) {
+      let authSnapshot = null;
+      try {
+        authSnapshot = getCurrentAuthCredentials();
+      } catch (error) {
+        // Не мешаем открыть публичный шаблон, даже если активная сессия уже недоступна.
+      }
+      const columnName = String(templateLink.dataset.documentColumn || '').trim();
+      const linkLabel = String(templateLink.dataset.linkLabel || 'Открыть шаблон документа').trim();
+      if (authSnapshot && authSnapshot.logSessionId && columnName) {
+        logUserActionClient(
+          `Нажал: ${linkLabel} — ${getLogFieldName(columnName)}`,
+          authSnapshot.logSessionId
+        );
+      }
+      return;
     }
 
     const fileOpenButton = e.target.closest('.file-open-btn');
@@ -2170,12 +3725,22 @@
       openAttachmentFile(Number(fileOpenButton.dataset.colIndex));
       return;
     }
-    const btn = e.target.closest('.cell-edit-btn');
+    const btn = e.target.closest('.cell-edit-btn, .cell-help-trigger');
     if (!btn) return;
     const colIndex = Number(btn.dataset.colIndex);
     const rule = getFieldEditRule(currentDocsRow.header[colIndex]);
     if (Number.isNaN(colIndex)) return;
     const mode = btn.dataset.mode || 'edit';
+    if (mode === 'edit' || mode === 'attachment') {
+      if (!isDocumentFieldEditable(rule)) {
+        btn.disabled = true;
+        btn.classList.add('non-editable');
+        if (rule.editable === 'admin') {
+          showToast('Срок административного доступа истёк. Войдите через администратора заново.', 'warning');
+        }
+        return;
+      }
+    }
     if (mode === 'attachment') {
       e.preventDefault();
       e.stopPropagation();
@@ -2185,32 +3750,37 @@
     }
     const cell = btn.closest('.item-value');
     if (mode === 'help') {
-      const help = btn.closest('.cell-edit-help');
-      if (!help) return;
+      e.preventDefault();
       e.stopPropagation();
-      const nextPinned = !help.classList.contains('is-pinned');
-      document.querySelectorAll('.cell-edit-help.is-pinned').forEach(node => {
-        if (node !== help) {
-          node.classList.remove('is-pinned');
-          const pinnedBtn = node.querySelector('.cell-edit-btn[data-mode="help"]');
-          if (pinnedBtn) pinnedBtn.setAttribute('aria-expanded', 'false');
-        }
-      });
-      help.classList.toggle('is-pinned', nextPinned);
-      btn.setAttribute('aria-expanded', nextPinned ? 'true' : 'false');
+      openFieldHelpDialog(btn, rule);
       return;
     }
-    if (!rule.editable) return;
+    if (mode === 'copy') {
+      e.preventDefault();
+      e.stopPropagation();
+      copyDocumentCellValue(colIndex, btn);
+      return;
+    }
+    if (mode === 'download') {
+      e.preventDefault();
+      e.stopPropagation();
+      downloadAttachmentFile(colIndex, btn);
+      return;
+    }
     if (mode === 'edit') {
-      const columnName = currentDocsRow.header[colIndex];
-      logUserActionClient(`Нажал: Редактировать — ${getLogFieldName(columnName)}`);
+      const docsRowSnapshot = currentDocsRow;
+      let editAuthSnapshot;
+      try { editAuthSnapshot = getCurrentAuthCredentials(); }
+      catch (error) { showToast(error.message, 'error'); return; }
+      const columnName = docsRowSnapshot.header[colIndex];
+      logUserActionClient(`Нажал: Редактировать — ${getLogFieldName(columnName)}`, editAuthSnapshot.logSessionId);
       cell.classList.remove('is-actions-active');
       lockCellGeometryForEdit(cell);
-      const serverValue = String(currentDocsRow.serverRow[colIndex] ?? '');
+      const serverValue = String(docsRowSnapshot.serverRow[colIndex] ?? '');
       // Продолжаем незавершённое редактирование, но не используем черновик
       // как значение карточки до входа в режим редактирования.
-      const value = Object.hasOwn(currentDocsRow.draftValues, columnName)
-        ? currentDocsRow.draftValues[columnName]
+      const value = Object.hasOwn(docsRowSnapshot.draftValues, columnName)
+        ? docsRowSnapshot.draftValues[columnName]
         : serverValue;
       cell.dataset.originalValue = serverValue;
       cell.innerHTML = `<div class="cell-edit-shell"><div class="cell-editor"><div class="cell-edit-inline"><input class="cell-value-input" data-col-index="${colIndex}" value="${escapeHtmlAttr(value)}" /></div></div>${renderCellEditActions(colIndex)}</div>`;
@@ -2219,34 +3789,82 @@
       let localDraftSaved = false;
       const suggestConfig = rule.special === 'suggest' ? rule.suggestions : null;
       let suggestionOptions = [];
+      let suggestionOptionsLoaded = false;
+      let suggestionLoadError = false;
+      let suggestionListRequested = false;
+      let suggestionList = null;
       let activeSuggestionIndex = -1;
-      const dropSuggestionList = () => {
-        const existing = cell.querySelector('.cell-suggest-list');
-        if (existing) existing.remove();
+      const removeSuggestionList = () => {
+        if (suggestionList) suggestionList.remove();
+        suggestionList = null;
+        input.classList.remove('has-suggest-open', 'has-suggest-open-up');
+        if (activeCellSuggestionPopup && activeCellSuggestionPopup.input === input) {
+          activeCellSuggestionPopup = null;
+        }
         activeSuggestionIndex = -1;
       };
+      const closeSuggestionList = () => {
+        suggestionListRequested = false;
+        removeSuggestionList();
+      };
+      const applySuggestion = value => {
+        input.value = value;
+        validate();
+        closeSuggestionList();
+        input.focus();
+      };
+      input._closeSuggestionList = closeSuggestionList;
       const renderSuggestionList = () => {
-        dropSuggestionList();
-        const list = filterSuggestions(input.value, suggestionOptions);
-        if (!list.length) return;
-        const wrap = document.createElement('div');
-        wrap.className = 'cell-suggest-list';
-        list.forEach((item, idx) => {
-          const opt = document.createElement('div');
-          opt.className = 'cell-suggest-item';
-          opt.dataset.index = String(idx);
-          opt.textContent = item;
-          opt.addEventListener('mousedown', event => {
-            event.preventDefault();
-            input.value = item;
-            validate();
-            dropSuggestionList();
-            input.focus();
+        const query = input.value.trim();
+        if (!suggestConfig || !suggestionListRequested || !query) {
+          removeSuggestionList();
+          return;
+        }
+        const list = suggestionOptionsLoaded ? filterSuggestions(query, suggestionOptions) : [];
+        const previousScrollTop = suggestionList ? suggestionList.scrollTop : 0;
+        if (!suggestionList) {
+          if (activeCellSuggestionPopup && activeCellSuggestionPopup.input !== input) {
+            activeCellSuggestionPopup.input._closeSuggestionList?.();
+          }
+          suggestionList = document.createElement('div');
+          suggestionList.className = 'cell-suggest-list';
+          suggestionList.setAttribute('role', 'listbox');
+          document.body.appendChild(suggestionList);
+          input.classList.add('has-suggest-open');
+          activeCellSuggestionPopup = { input, list: suggestionList };
+        } else {
+          suggestionList.replaceChildren();
+        }
+        activeSuggestionIndex = -1;
+        if (!suggestionOptionsLoaded || suggestionLoadError) {
+          const status = document.createElement('div');
+          status.className = 'cell-suggest-status';
+          status.setAttribute('role', 'status');
+          status.textContent = suggestionLoadError ? 'Не удалось загрузить варианты. Повторно откройте редактирование поля.' : 'Загрузка списка…';
+          suggestionList.appendChild(status);
+        } else if (!list.length) {
+          const status = document.createElement('div');
+          status.className = 'cell-suggest-status';
+          status.setAttribute('role', 'status');
+          status.textContent = 'Совпадений нет';
+          suggestionList.appendChild(status);
+        } else {
+          list.forEach((item, idx) => {
+            const opt = document.createElement('div');
+            opt.className = 'cell-suggest-item';
+            opt.dataset.index = String(idx);
+            opt.setAttribute('role', 'option');
+            opt.setAttribute('aria-selected', 'false');
+            opt.textContent = item;
+            opt.addEventListener('pointerdown', event => {
+              event.preventDefault();
+              applySuggestion(item);
+            });
+            suggestionList.appendChild(opt);
           });
-          wrap.appendChild(opt);
-        });
-        const editor = cell.querySelector('.cell-editor');
-        if (editor) editor.appendChild(wrap);
+        }
+        suggestionList.scrollTop = Math.min(previousScrollTop, Math.max(0, suggestionList.scrollHeight - suggestionList.clientHeight));
+        positionCellSuggestionPopup(input, suggestionList);
       };
       if (rule.placeholder) input.placeholder = rule.placeholder;
       if (Number.isInteger(rule.maxLength)) input.maxLength = rule.maxLength;
@@ -2269,34 +3887,41 @@
       input.addEventListener('input', () => {
         const prepared = applyInputSpecial(input.value, rule);
         if (prepared !== input.value) input.value = prepared;
+        suggestionListRequested = Boolean(suggestConfig && input.value.trim());
         validate();
         renderSuggestionList();
       });
       input.addEventListener('keydown', event => {
-        const items = [...cell.querySelectorAll('.cell-suggest-item')];
+        const items = suggestionList ? [...suggestionList.querySelectorAll('.cell-suggest-item')] : [];
+        const listIsOpen = Boolean(suggestionList && suggestionList.isConnected);
         if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && items.length) {
           event.preventDefault();
           activeSuggestionIndex = event.key === 'ArrowDown'
             ? Math.min(activeSuggestionIndex + 1, items.length - 1)
             : Math.max(activeSuggestionIndex - 1, 0);
-          items.forEach((node, idx) => node.classList.toggle('active', idx === activeSuggestionIndex));
+          items.forEach((node, idx) => {
+            const active = idx === activeSuggestionIndex;
+            node.classList.toggle('active', active);
+            node.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          items[activeSuggestionIndex].scrollIntoView({ block: 'nearest' });
           return;
         }
         if (event.key === 'Escape') {
-          event.preventDefault();
-          dropSuggestionList();
-          const cancelBtn = cell.querySelector('.cell-edit-btn[data-mode="cancel"]');
-          if (cancelBtn) cancelBtn.click();
+          if (listIsOpen || suggestionListRequested) {
+            event.preventDefault();
+            closeSuggestionList();
+          }
           return;
         }
         if (event.key !== 'Enter') return;
         event.preventDefault();
-        if (items.length) {
+        if (listIsOpen && items.length) {
           const selectedIndex = activeSuggestionIndex >= 0 ? activeSuggestionIndex : 0;
-          input.value = items[selectedIndex].textContent || '';
-          validate();
-          dropSuggestionList();
+          applySuggestion(items[selectedIndex].textContent || '');
+          return;
         }
+        if (listIsOpen) closeSuggestionList();
         input.blur();
         setTimeout(() => {
           const saveBtn = cell.querySelector('.cell-edit-btn[data-mode="save"]');
@@ -2308,29 +3933,31 @@
       const saveLocalDraftAfterEdit = () => {
         if (!localDraftSaved && input.value !== valueBeforeEdit) {
           localDraftSaved = true;
-          setDocumentDraftValue(colIndex, input.value);
-          if (documentDraftSaveTimer) {
-            clearTimeout(documentDraftSaveTimer);
-            documentDraftSaveTimer = null;
-          }
-          writeCurrentDocumentDraft();
-          logLocalDataClient(`Локально сохранено: ${getLogFieldName(columnName)} → ${input.value}`);
+          setDocumentDraftValue(colIndex, input.value, docsRowSnapshot);
+          writeCurrentDocumentDraft(docsRowSnapshot);
+          logLocalDataClient(`Локально сохранено: ${getLogFieldName(columnName)} → ${input.value}`, editAuthSnapshot.logSessionId);
         }
       };
       input._saveLocalDraftAfterEdit = saveLocalDraftAfterEdit;
       input.addEventListener('blur', () => {
         saveLocalDraftAfterEdit();
-        setTimeout(dropSuggestionList, UI_TIMINGS.suggestionBlurDelayMs);
+        closeSuggestionList();
       });
       validate();
       if (suggestConfig) {
-        google.script.run
-          .withSuccessHandler(options => {
-            suggestionOptions = Array.isArray(options) ? options : [];
+        loadFieldSuggestionsOnce(docsRowSnapshot.header[colIndex], editAuthSnapshot)
+          .then(options => {
+            if (!isCurrentAuthSnapshotActive(editAuthSnapshot) || currentDocsRow !== docsRowSnapshot || !input.isConnected) return;
+            suggestionOptions = options;
+            suggestionOptionsLoaded = true;
             renderSuggestionList();
           })
-          .withFailureHandler(() => {})
-          .getFieldSuggestions(currentDocsRow.header[colIndex]);
+          .catch(() => {
+            if (!isCurrentAuthSnapshotActive(editAuthSnapshot) || currentDocsRow !== docsRowSnapshot || !input.isConnected) return;
+            suggestionOptionsLoaded = true;
+            suggestionLoadError = true;
+            renderSuggestionList();
+          });
       }
       return;
     }
@@ -2339,10 +3966,9 @@
       const editInput = cell.querySelector('input');
       editInput?._saveLocalDraftAfterEdit?.();
       const draftValue = editInput?.value ?? cell.dataset.originalValue ?? '';
-      const existing = cell.querySelector('.cell-suggest-list');
-      if (existing) existing.remove();
+      editInput?._closeSuggestionList?.();
       delete cell.dataset.originalValue;
-      setDocumentDraftValue(colIndex, draftValue);
+      setDocumentDraftValue(colIndex, draftValue, currentDocsRow);
       // После выхода из редактирования снова показываем значение из таблицы.
       unlockCellGeometryAfterEdit(cell);
       renderCellDisplay(cell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
@@ -2350,6 +3976,10 @@
     }
     const input = cell.querySelector('input');
     const saveValue = (input?.value || '').trim();
+    let authSnapshot;
+    try { authSnapshot = getCurrentAuthCredentials(); }
+    catch (error) { showToast(error.message, 'error'); return; }
+    const docsRowSnapshot = currentDocsRow;
     const oldValue = String(currentDocsRow.serverRow[colIndex] ?? '').trim();
     const identityChanged = Boolean(rule.isIdentityField && saveValue !== oldValue);
     if (!isValidFieldValue(saveValue, rule)) return;
@@ -2361,6 +3991,7 @@
     btn.setAttribute('aria-label', 'Сохранение');
     google.script.run
       .withSuccessHandler(response => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         currentDocsRow.serverRow[colIndex] = saveValue;
         delete cell.dataset.originalValue;
         removeDocumentDraftValue(colIndex);
@@ -2368,33 +3999,33 @@
         renderCellDisplay(cell, colIndex, saveValue);
         if (identityChanged || (response && response.identityChanged)) {
           const previousDraftKey = currentDocsRow.draftKey;
-          updateCurrentIdentityAfterSave(currentDocsRow.header[colIndex], saveValue);
+          updateCurrentIdentityAfterSave(currentDocsRow.header[colIndex], saveValue, response);
           moveCurrentDocumentDraftToCurrentIdentity(previousDraftKey);
         }
-        logUserResultClient(`Сохранено на сервере: ${getLogFieldName(currentDocsRow.header[colIndex])} → ${saveValue}`);
+        logUserResultClient(`Сохранено на сервере: ${getLogFieldName(currentDocsRow.header[colIndex])} → ${saveValue}`, authSnapshot.logSessionId);
         showToast('Сохранено');
       })
       .withFailureHandler(error => {
+        if (!isCurrentAuthSnapshotActive(authSnapshot) || currentDocsRow !== docsRowSnapshot) return;
         btn.disabled = false;
         const cancelBtn = cell.querySelector('.cell-edit-btn[data-mode="cancel"]');
         if (cancelBtn) cancelBtn.disabled = false;
         btn.classList.remove('is-saving');
         btn.setAttribute('aria-label', 'Сохранить');
         const message = error && error.message ? error.message : 'Не удалось сохранить изменения.';
-        logUserResultClient(`Ошибка сохранения: ${getLogFieldName(currentDocsRow.header[colIndex])}`);
+        logUserResultClient(`Ошибка сохранения: ${getLogFieldName(currentDocsRow.header[colIndex])}`, authSnapshot.logSessionId);
         showToast(`Ошибка: ${message}`, 'error');
       })
-      .updateResultCell(dom.login.value.trim(), dom.password.value.trim(), dom.snils.value.trim(), currentDocsRow.header[colIndex], saveValue);
+      .updateResultCell(authSnapshot.login, authSnapshot.password, authSnapshot.snils, currentDocsRow.header[colIndex], saveValue, authSnapshot.adminAccessToken);
   });
 
-  document.addEventListener('click', function(e) {
-    if (e.target.closest('.cell-edit-help')) return;
-    document.querySelectorAll('.cell-edit-help.is-pinned').forEach(node => {
-      node.classList.remove('is-pinned');
-      const btn = node.querySelector('.cell-edit-btn[data-mode="help"]');
-      if (btn) btn.setAttribute('aria-expanded', 'false');
-    });
+  document.addEventListener('pointerdown', function(event) {
+    if (!activeCellSuggestionPopup) return;
+    const { input, list } = activeCellSuggestionPopup;
+    if (input.contains(event.target) || list.contains(event.target)) return;
+    input._closeSuggestionList?.();
   });
+
 
   function escapeHtmlAttr(s) {
     return escapeHtml(s).replace(/`/g, '&#096;');
@@ -2415,9 +4046,7 @@
   });
 
   dom.login.addEventListener('input', function() {
-    hideSnilsStep();
-    dom.password.value = '';
-    dom.snils.value = '';
+    selectedAthleteAdminFio = '';
     dom.error.textContent = '';
     renderDocumentAthleteSuggestions();
   });
@@ -2484,8 +4113,8 @@
       if (position >= 3) chars[2] = '.';
       if (position >= 6) chars[5] = '.';
       input.value = normalizeMaskedDateValue(chars.join(''));
+      selectedAthleteAdminFio = '';
       setMaskedDateSelection(input, getNextMaskedDateCursorPosition(position));
-      hideSnilsStep();
       return;
     }
 
@@ -2504,12 +4133,11 @@
     }
     input.value = normalizeMaskedDateValue(chars.join(''));
     setMaskedDateSelection(input, end > start ? start : (e.key === 'Backspace' ? position : start));
-    hideSnilsStep();
+    selectedAthleteAdminFio = '';
   });
 
   dom.password.addEventListener('input', function(e) {
-    hideSnilsStep();
-    dom.snils.value = '';
+    selectedAthleteAdminFio = '';
     const normalized = normalizeMaskedDateValue(e.target.value);
     if (normalized !== e.target.value) e.target.value = normalized;
   });
@@ -2541,7 +4169,6 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
-    loadEditConfig().catch(() => {});
     if (localStorage.getItem(AUTH_STORAGE_KEYS.isLoggedIn) !== '1') return;
     const now = Date.now();
     const lastSyncAt = Number(localStorage.getItem(LAST_SILENT_SYNC_KEY) || 0);
@@ -3850,6 +5477,13 @@
     if (!changedRows.length) return Promise.resolve();
 
     const inputs = changedRows.map(item => item.input);
+    let authSnapshot;
+    try {
+      authSnapshot = getCurrentAuthCredentials();
+    } catch (_error) {
+      matchInFlight = false;
+      return Promise.resolve();
+    }
 
     matchInFlight = true;
 
@@ -3870,7 +5504,13 @@
           matchInFlight = false;
           resolve();
         })
-        .findNames(inputs);
+        .findNames(
+          inputs,
+          authSnapshot.login,
+          authSnapshot.password,
+          authSnapshot.snils,
+          authSnapshot.adminAccessToken
+        );
     });
   }
 
@@ -3878,6 +5518,13 @@
   const hasCachedTrainingHistory = restoreTrainingHistoryCache();
   loadTrainingHistory(hasCachedTrainingHistory);
   async function openAttendanceForm() {
+    const accessAllowed = currentAuthSession
+      ? updateTrainingFillAccessFromAuth({ canFillTraining: currentAuthSession.serverCanFillTraining === true })
+      : applyCachedTrainingFillAccess();
+    if (!accessAllowed) {
+      showAttendanceNotice('Доступ к отметкам тренировок отсутствует или срок административного доступа истёк.');
+      return;
+    }
     if (debounceTimer) {
       clearTimeout(debounceTimer);
       debounceTimer = null;
