@@ -5,7 +5,11 @@ on:
     branches:
       - feature/local-first-shell-integration
     paths:
-      - 'static-shell/**'
+      - 'static-shell/index.html'
+      - 'static-shell/bootstrap.js'
+      - 'static-shell/bridge-client.js'
+      - 'static-shell/app.js'
+      - 'static-shell/sw.js'
       - 'Code.gs'
       - 'Config.gs'
       - 'ConfigDocuments.gs'
