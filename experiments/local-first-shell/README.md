@@ -16,8 +16,8 @@
 
 1. Открой **Settings → Pages**.
 2. В разделе **Build and deployment → Source** выбери **GitHub Actions**.
-3. Workflow .github/workflows/pages-local-shell-experiment.yml публикует только эту папку и запускается при обновлениях ветки experiment/github-pages-local-shell.
-4. После успешного запуска workflow тестовая страница будет по адресу:
+3. Сохрани настройку. Первый запуск workflow может уже завершиться ошибкой, если Pages был выключен; после включения открой **Actions → Publish local-first shell experiment → Run workflow** и выбери ветку experiment/github-pages-local-shell.
+4. При последующих обновлениях нужных файлов workflow будет запускаться автоматически. После успешного запуска тестовая страница будет по адресу:
 
    https://vld02.github.io/-v5/experiments/local-first-shell/
 
