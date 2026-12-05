@@ -415,7 +415,7 @@
   }
 
   function appendFileTestLine(text) {
-    fileTestResults.textContent += (fileTestResults.textContent ? '\\n' : '') + text;
+    fileTestResults.textContent += (fileTestResults.textContent ? '\n' : '') + text;
   }
 
   function validateFileEcho(result, file, expectedSha256) {
@@ -442,7 +442,7 @@
         const sha256 = await getFileSha256(file);
         const label = file.name.replace('dbv5-transport-test-', '').replace('.bin', '');
 
-        appendFileTestLine('\\n' + label + ' — ' + file.size.toLocaleString('ru-RU') + ' байт');
+        appendFileTestLine('\n' + label + ' — ' + file.size.toLocaleString('ru-RU') + ' байт');
 
         try {
           const result = await callBridge('inspectForm', { file }, 90000);
@@ -481,7 +481,7 @@
       closeBridge();
     }
 
-    appendFileTestLine('\\nИТОГО: успешно ' + passed + ' из 6; ошибок ' + failed + '.');
+    appendFileTestLine('\nИТОГО: успешно ' + passed + ' из 6; ошибок ' + failed + '.');
     return { passed, failed };
   }
 
@@ -506,7 +506,7 @@
     try {
       await runFileTransferTests(baseUrl);
     } catch (error) {
-      appendFileTestLine('\\nОбщая ошибка проверки: ' +
+      appendFileTestLine('\nОбщая ошибка проверки: ' +
         (error && error.message ? error.message : String(error)));
     } finally {
       testButton.disabled = false;
