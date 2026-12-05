@@ -272,7 +272,7 @@
     } catch (_) {}
   }
 
-  function showConnectionError(message) {
+  function showConnectionError() {
     if (!dom.toastContainer) return;
 
     let toast = document.getElementById('staticShellConnectionError');
@@ -280,38 +280,16 @@
       toast = document.createElement('div');
       toast.id = 'staticShellConnectionError';
       toast.className = 'toast error';
-      toast.setAttribute('role', 'alert');
+      toast.setAttribute('role', 'status');
 
       const text = document.createElement('div');
       text.id = 'staticShellConnectionErrorText';
       toast.appendChild(text);
-
-      const retryButton = document.createElement('button');
-      retryButton.id = 'staticShellConnectionRetry';
-      retryButton.className = 'static-shell-retry-button';
-      retryButton.type = 'button';
-      retryButton.textContent = 'Повторить подключение';
-      retryButton.addEventListener('click', async () => {
-        if (bridgeConnectionPromise) return;
-        retryButton.disabled = true;
-        retryButton.textContent = 'Подключение…';
-        const connected = await connectToAppsScript();
-        if (!retryButton.isConnected) return;
-        retryButton.disabled = false;
-        retryButton.textContent = connected
-          ? 'Подключено'
-          : 'Повторить подключение';
-      });
-      toast.appendChild(retryButton);
       dom.toastContainer.appendChild(toast);
     }
 
     const text = document.getElementById('staticShellConnectionErrorText');
-    if (text) {
-      text.textContent = 'Нет связи с Google Apps Script. Локальные элементы интерфейса доступны, но операции с данными требуют подключения. ' +
-        (message ? String(message) : '') +
-        ' Можно повторить подключение кнопкой ниже.';
-    }
+    if (text) text.textContent = 'Нет связи. Повторяем подключение…';
   }
 
   function removeConnectionError() {
@@ -326,6 +304,39 @@
   }
 
   let bridgeConnectionPromise = null;
+  let reconnectTimer = 0;
+  let reconnectDelayMs = 2000;
+  const MAX_RECONNECT_DELAY_MS = 30000;
+
+  function scheduleReconnect(immediate = false) {
+    if (window.DBV5Bridge && window.DBV5Bridge.isConnected()) return;
+
+    if (reconnectTimer) {
+      if (!immediate) return;
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = 0;
+    }
+
+    const delay = immediate ? 0 : reconnectDelayMs;
+    if (!immediate) {
+      reconnectDelayMs = Math.min(MAX_RECONNECT_DELAY_MS, reconnectDelayMs * 2);
+    }
+
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = 0;
+      if (!window.DBV5Bridge || !window.DBV5Bridge.isConnected()) {
+        connectToAppsScript();
+      }
+    }, delay);
+  }
+
+  function resetReconnectSchedule() {
+    if (reconnectTimer) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = 0;
+    }
+    reconnectDelayMs = 2000;
+  }
 
   async function connectToAppsScript() {
     if (bridgeConnectionPromise) return bridgeConnectionPromise;
@@ -338,13 +349,15 @@
         }
 
         await window.DBV5Bridge.connect(APPS_SCRIPT_URL);
+        resetReconnectSchedule();
         removeConnectionError();
         refreshPublicConfigCache();
         window.dispatchEvent(new CustomEvent('dbv5:bridge-connected'));
         return true;
       } catch (error) {
         if (!window.DBV5Bridge) installUnavailableGoogleScriptRun();
-        showConnectionError(error && error.message ? error.message : String(error));
+        showConnectionError();
+        scheduleReconnect();
         return false;
       }
     })();
@@ -359,18 +372,20 @@
 
   function registerConnectionRecovery() {
     window.addEventListener('offline', () => {
+      showConnectionError();
       if (window.DBV5Bridge && window.DBV5Bridge.isConnected()) {
         window.DBV5Bridge.disconnect('браузер сообщил об отсутствии сети');
       }
-      showConnectionError('Интернет-соединение отсутствует.');
+      scheduleReconnect();
     });
 
     window.addEventListener('online', () => {
-      window.setTimeout(() => {
-        if (!window.DBV5Bridge || !window.DBV5Bridge.isConnected()) {
-          connectToAppsScript();
-        }
-      }, 250);
+      scheduleReconnect(true);
+    });
+
+    window.addEventListener('dbv5:bridge-disconnected', () => {
+      showConnectionError();
+      scheduleReconnect();
     });
   }
 
@@ -397,7 +412,8 @@
       connectToAppsScript();
     } catch (error) {
       installUnavailableGoogleScriptRun();
-      showConnectionError(error && error.message ? error.message : String(error));
+      showConnectionError();
+      scheduleReconnect();
     }
 
     try {
