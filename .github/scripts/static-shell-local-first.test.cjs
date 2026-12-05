@@ -145,6 +145,9 @@ function createServiceWorkerEnvironment() {
   const listeners = new Map();
   const cachedAssets = [];
   const fetchedUrls = [];
+  const deletedCaches = [];
+  let existingCaches = [];
+  let clientsClaimed = false;
   const cache = {
     addAll(urls) {
       cachedAssets.push(...urls);
@@ -157,7 +160,12 @@ function createServiceWorkerEnvironment() {
   const self = {
     location: { origin: 'https://vld02.github.io' },
     registration: { scope: 'https://vld02.github.io/-v5/static-shell/' },
-    clients: { claim: () => Promise.resolve() },
+    clients: {
+      claim() {
+        clientsClaimed = true;
+        return Promise.resolve();
+      }
+    },
     skipWaiting: () => Promise.resolve(),
     addEventListener(type, callback) {
       listeners.set(type, callback);
@@ -171,8 +179,11 @@ function createServiceWorkerEnvironment() {
     caches: {
       open: () => Promise.resolve(cache),
       match: () => Promise.resolve(null),
-      keys: () => Promise.resolve([]),
-      delete: () => Promise.resolve(true)
+      keys: () => Promise.resolve(existingCaches.slice()),
+      delete: key => {
+        deletedCaches.push(key);
+        return Promise.resolve(true);
+      }
     },
     fetch: async request => {
       fetchedUrls.push(typeof request === 'string' ? request : request.url);
@@ -187,9 +198,17 @@ function createServiceWorkerEnvironment() {
   return {
     cachedAssets,
     fetchedUrls,
+    deletedCaches,
+    get clientsClaimed() { return clientsClaimed; },
     async install() {
       const waits = [];
       listeners.get('install')({ waitUntil: promise => waits.push(promise) });
+      await Promise.all(waits);
+    },
+    async activate(cacheKeys) {
+      existingCaches = cacheKeys.slice();
+      const waits = [];
+      listeners.get('activate')({ waitUntil: promise => waits.push(promise) });
       await Promise.all(waits);
     },
     async fetchRequest(url, mode = 'cors') {
@@ -239,6 +258,18 @@ test('service worker caches only the exact static shell files', async () => {
   assert.equal(queryUrlHandled, false);
   assert.equal(appsScriptHandled, false);
   assert.equal(env.fetchedUrls.includes('https://script.google.com/macros/s/test/exec?view=publicConfig'), false);
+});
+
+test('service worker activation removes stale shell caches and claims clients', async () => {
+  const env = createServiceWorkerEnvironment();
+  await env.activate([
+    'dbv5-static-shell-v8',
+    'dbv5-static-shell-v9',
+    'unrelated-cache'
+  ]);
+
+  assert.deepEqual(Array.from(env.deletedCaches), ['dbv5-static-shell-v8']);
+  assert.equal(env.clientsClaimed, true);
 });
 
 test('bridge queues a server call until iframe handshake and routes its response', async () => {
