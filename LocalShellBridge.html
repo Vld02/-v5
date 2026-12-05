@@ -10,19 +10,21 @@
   (function () {
     'use strict';
 
-    // Сообщения принимает только экспериментальная страница GitHub Pages.
+    // Apps Script HtmlService запускает этот файл во вложенной sandbox-iframe.
+    // Поэтому window.parent может быть оболочкой Google, а не GitHub Pages.
+    // Общаемся напрямую с верхним окном эксперимента.
     const ALLOWED_PARENT_ORIGIN = 'https://vld02.github.io';
     const CHANNEL = 'DBV5_LOCAL_SHELL_BRIDGE';
 
     function send(message) {
-      window.parent.postMessage(
+      window.top.postMessage(
         Object.assign({ channel: CHANNEL }, message),
         ALLOWED_PARENT_ORIGIN
       );
     }
 
     window.addEventListener('message', function (event) {
-      if (event.source !== window.parent) return;
+      if (event.source !== window.top) return;
       if (event.origin !== ALLOWED_PARENT_ORIGIN) return;
 
       const message = event.data;
