@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ДБВv5 — серверный мост</title>
+</head>
+<body>
+<script>
+  (function () {
+    'use strict';
+
+    const ALLOWED_PARENT_ORIGIN = 'https://vld02.github.io';
+    const CHANNEL = 'DBV5_STATIC_SHELL_BRIDGE';
+    const ACTIVE_REQUESTS = new Set();
+
+    // Только эти серверные методы доступны внешней статической оболочке.
+    // Каждая функция вызывает конкретный метод через google.script.run.
+    const SERVER_METHODS = Object.freeze({
+      checkLogin: (runner, args) => runner.checkLogin(...args),
+      loadAthleteDirectoryForClient: (runner, args) => runner.loadAthleteDirectoryForClient(...args),
+      logPageOpen: (runner, args) => runner.logPageOpen(...args),
+      logAuthAttempt: (runner, args) => runner.logAuthAttempt(...args),
+      updateSessionLogIp: (runner, args) => runner.updateSessionLogIp(...args),
+      logUserAction: (runner, args) => runner.logUserAction(...args),
+      logSessionResult: (runner, args) => runner.logSessionResult(...args),
+      logLocalData: (runner, args) => runner.logLocalData(...args),
+      logSectionVisit: (runner, args) => runner.logSectionVisit(...args),
+      getFieldSuggestions: (runner, args) => runner.getFieldSuggestions(...args),
+      getDocumentAttachmentContent: (runner, args) => runner.getDocumentAttachmentContent(...args),
+      getAttachmentUploadRequestStatus: (runner, args) => runner.getAttachmentUploadRequestStatus(...args),
+      updateResultCell: (runner, args) => runner.updateResultCell(...args),
+      getTrainingHistory: (runner, args) => runner.getTrainingHistory(...args),
+      findNames: (runner, args) => runner.findNames(...args),
+      uploadDocumentAttachment: (runner, args, form) => runner.uploadDocumentAttachment(form)
+    });
+
+    function send(message) {
+      window.top.postMessage(
+        Object.assign({ channel: CHANNEL }, message),
+        ALLOWED_PARENT_ORIGIN
+      );
+    }
+
+    function getErrorMessage(error) {
+      return error && error.message ? String(error.message) : String(error || 'Неизвестная ошибка Apps Script.');
+    }
+
+    function sendError(requestId, error) {
+      send({
+        type: 'error',
+        requestId: requestId,
+        name: error && error.name ? String(error.name) : 'Error',
+        error: getErrorMessage(error)
+      });
+    }
+
+    function buildUploadForm(message) {
+      const file = message.file;
+      const fields = message.formFields;
+
+      if (!file || typeof file.name !== 'string' ||
+          typeof file.size !== 'number' || typeof file.slice !== 'function') {
+        throw new Error('В iframe не получен выбранный файл.');
+      }
+      if (!Array.isArray(fields) || fields.length > 30) {
+        throw new Error('Не получены поля формы прикрепления файла.');
+      }
+
+      const form = document.createElement('form');
+      form.style.display = 'none';
+
+      fields.forEach(field => {
+        if (!field || typeof field.name !== 'string' ||
+            typeof field.value !== 'string' || field.name.length > 100) {
+          throw new Error('Форма прикрепления содержит некорректное поле.');
+        }
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = field.name;
+        input.value = field.value;
+        form.appendChild(input);
+      });
+
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.name = 'attachmentFile';
+
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      fileInput.files = transfer.files;
+      if (!fileInput.files || fileInput.files.length !== 1) {
+        throw new Error('Не удалось передать файл во внутреннюю HTML-форму.');
+      }
+
+      form.appendChild(fileInput);
+      document.body.appendChild(form);
+      return form;
+    }
+
+    function runServerCall(message) {
+      const requestId = message.requestId;
+      if (typeof requestId !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,120}$/.test(requestId)) return;
+
+      if (ACTIVE_REQUESTS.has(requestId)) {
+        sendError(requestId, new Error('Повторный requestId уже используется.'));
+        return;
+      }
+
+      if (typeof message.method !== 'string' ||
+          !Object.prototype.hasOwnProperty.call(SERVER_METHODS, message.method)) {
+        sendError(requestId, new Error('Серверный метод не разрешён для статической оболочки.'));
+        return;
+      }
+
+      const args = message.args;
+      const isUpload = message.method === 'uploadDocumentAttachment';
+      if ((!isUpload && (!Array.isArray(args) || args.length > 12)) ||
+          (isUpload && (!Array.isArray(args) || args.length !== 0))) {
+        sendError(requestId, new Error('Некорректный набор аргументов серверного вызова.'));
+        return;
+      }
+
+      let uploadForm = null;
+      try {
+        if (isUpload) uploadForm = buildUploadForm(message);
+      } catch (error) {
+        if (uploadForm) uploadForm.remove();
+        sendError(requestId, error);
+        return;
+      }
+
+      ACTIVE_REQUESTS.add(requestId);
+      let finished = false;
+
+      const cleanup = function () {
+        if (finished) return;
+        finished = true;
+        ACTIVE_REQUESTS.delete(requestId);
+        if (uploadForm) uploadForm.remove();
+      };
+
+      const runner = google.script.run
+        .withSuccessHandler(function (result) {
+          cleanup();
+          send({ type: 'result', requestId: requestId, result: result });
+        })
+        .withFailureHandler(function (error) {
+          cleanup();
+          sendError(requestId, error);
+        });
+
+      try {
+        SERVER_METHODS[message.method](runner, args, uploadForm);
+      } catch (error) {
+        cleanup();
+        sendError(requestId, error);
+      }
+    }
+
+    window.addEventListener('message', function (event) {
+      if (event.source !== window.top) return;
+      if (event.origin !== ALLOWED_PARENT_ORIGIN) return;
+
+      const message = event.data;
+      if (!message || message.channel !== CHANNEL || message.type !== 'call') return;
+
+      runServerCall(message);
+    });
+
+    send({ type: 'ready' });
+  })();
+</script>
+</body>
+</html>
