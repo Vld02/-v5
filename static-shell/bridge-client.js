@@ -217,7 +217,6 @@
       window.clearTimeout(state.handshakeTimer);
       state.resolveReady();
       dispatchQueue();
-      window.dispatchEvent(new CustomEvent('dbv5:bridge-connected'));
       return;
     }
 

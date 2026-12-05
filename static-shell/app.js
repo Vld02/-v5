@@ -4616,6 +4616,19 @@
   hydrateExistingRows();
   const hasCachedTrainingHistory = restoreTrainingHistoryCache();
   loadTrainingHistory(hasCachedTrainingHistory);
+
+  // История тренировок запрашивается повторно после восстановления bridge.
+  // Если первый запрос ещё ожидает handshake, второй не создаётся.
+  window.addEventListener('dbv5:bridge-connected', () => {
+    if (trainingState.syncState !== 'loading') {
+      loadTrainingHistory(true);
+    }
+  });
+  if (window.DBV5Bridge && window.DBV5Bridge.isConnected() &&
+      trainingState.syncState !== 'loading') {
+    loadTrainingHistory(true);
+  }
+
   async function openAttendanceForm() {
     const accessAllowed = currentAuthSession
       ? updateTrainingFillAccessFromAuth({ canFillTraining: currentAuthSession.serverCanFillTraining === true })

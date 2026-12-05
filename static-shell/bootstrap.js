@@ -339,6 +339,7 @@
 
         await window.DBV5Bridge.connect(APPS_SCRIPT_URL);
         removeConnectionError();
+        refreshPublicConfigCache();
         window.dispatchEvent(new CustomEvent('dbv5:bridge-connected'));
         return true;
       } catch (error) {
