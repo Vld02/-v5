@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ДБВv5 — тест связи</title>
+</head>
+<body>
+<script>
+  (function () {
+    'use strict';
+
+    // Сообщения принимает только экспериментальная страница GitHub Pages.
+    const ALLOWED_PARENT_ORIGIN = 'https://vld02.github.io';
+    const CHANNEL = 'DBV5_LOCAL_SHELL_BRIDGE';
+
+    function send(message) {
+      window.parent.postMessage(
+        Object.assign({ channel: CHANNEL }, message),
+        ALLOWED_PARENT_ORIGIN
+      );
+    }
+
+    window.addEventListener('message', function (event) {
+      if (event.source !== window.parent) return;
+      if (event.origin !== ALLOWED_PARENT_ORIGIN) return;
+
+      const message = event.data;
+      if (!message || message.channel !== CHANNEL || message.type !== 'ping') return;
+      if (typeof message.requestId !== 'string' || message.requestId.length > 100) return;
+
+      google.script.run
+        .withSuccessHandler(function (result) {
+          send({ type: 'result', requestId: message.requestId, result: result });
+        })
+        .withFailureHandler(function (error) {
+          send({
+            type: 'error',
+            requestId: message.requestId,
+            error: error && error.message ? error.message : String(error)
+          });
+        })
+        .localShellBridgePing();
+    });
+
+    send({ type: 'ready' });
+  })();
+</script>
+</body>
+</html>

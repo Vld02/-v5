@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#179bcf">
+  <title>ДБВv5 — эксперимент локального запуска</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="eyebrow">ДБВv5 · ТЕХНИЧЕСКИЙ ЭКСПЕРИМЕНТ</div>
+      <h1>Проверка локального запуска</h1>
+      <p class="lead">
+        Эта отдельная страница нужна, чтобы проверить: можно ли открыть интерфейс
+        из памяти браузера и начать вводить данные до ответа Apps Script.
+      </p>
+    </header>
+
+    <section class="panel" aria-labelledby="form-title">
+      <h2 id="form-title">Форма появляется независимо от сервера</h2>
+
+      <label for="fio">ФИО для проверки ввода</label>
+      <input id="fio" name="fio" type="text" autocomplete="off"
+             placeholder="Начните вводить ФИО" autofocus>
+
+      <p class="hint">
+        Значение ФИО сохраняется только в локальном хранилище этого браузера.
+        Оно не отправляется при проверке связи с сервером.
+      </p>
+    </section>
+
+    <section class="panel" aria-labelledby="cache-title">
+      <h2 id="cache-title">Состояние локальной оболочки</h2>
+      <p id="cache-status" class="status" role="status">Проверяю Service Worker…</p>
+      <p class="hint">
+        Первое открытие требует интернета. После установки Service Worker
+        страница, оформление и скрипт сохраняются для следующих открытий.
+      </p>
+    </section>
+
+    <section class="panel" aria-labelledby="server-title">
+      <h2 id="server-title">Проверка связи с Apps Script</h2>
+      <label for="app-script-url">URL отдельного тестового развёртывания Apps Script</label>
+      <input id="app-script-url" name="app-script-url" type="url"
+             inputmode="url" autocomplete="off"
+             placeholder="https://script.google.com/macros/s/…/exec">
+
+      <button id="test-connection" type="button">Проверить два способа связи</button>
+
+      <div class="results" aria-live="polite">
+        <p><strong>JSONP:</strong> <span id="jsonp-result">Не проверено</span></p>
+        <p><strong>Iframe + postMessage:</strong> <span id="bridge-result">Не проверено</span></p>
+      </div>
+      <p class="hint">
+        Проверка отправляет только технический запрос ping. Поле ФИО не передаётся.
+        Используй отдельное тестовое развёртывание, а не изменяй рабочее.
+      </p>
+    </section>
+
+    <footer class="footer">
+      Экспериментальная страница. Она не заменяет действующий сайт и не содержит
+      данных спортсменов.
+    </footer>
+  </main>
+
+  <iframe id="apps-script-bridge" class="bridge-frame"
+          title="Технический канал проверки Apps Script" aria-hidden="true"></iframe>
+</body>
+</html>
