@@ -33,7 +33,7 @@
       updateResultCell: (runner, args) => runner.updateResultCell(...args),
       getTrainingHistory: (runner, args) => runner.getTrainingHistory(...args),
       findNames: (runner, args) => runner.findNames(...args),
-      uploadDocumentAttachment: (runner, args, form) => runner.uploadDocumentAttachment(form)
+      uploadDocumentAttachment: (runner, args) => runner.uploadDocumentAttachment(...args)
     });
 
     function send(message) {
@@ -56,48 +56,6 @@
       });
     }
 
-    function buildUploadForm(message) {
-      const file = message.file;
-      const fields = message.formFields;
-
-      if (!file || typeof file.name !== 'string' ||
-          typeof file.size !== 'number' || typeof file.slice !== 'function') {
-        throw new Error('В iframe не получен выбранный файл.');
-      }
-      if (!Array.isArray(fields) || fields.length > 30) {
-        throw new Error('Не получены поля формы прикрепления файла.');
-      }
-
-      const form = document.createElement('form');
-      form.style.display = 'none';
-
-      fields.forEach(field => {
-        if (!field || typeof field.name !== 'string' ||
-            typeof field.value !== 'string' || field.name.length > 100) {
-          throw new Error('Форма прикрепления содержит некорректное поле.');
-        }
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = field.name;
-        input.value = field.value;
-        form.appendChild(input);
-      });
-
-      const fileInput = document.createElement('input');
-      fileInput.type = 'file';
-      fileInput.name = 'attachmentFile';
-
-      const transfer = new DataTransfer();
-      transfer.items.add(file);
-      fileInput.files = transfer.files;
-      if (!fileInput.files || fileInput.files.length !== 1) {
-        throw new Error('Не удалось передать файл во внутреннюю HTML-форму.');
-      }
-
-      form.appendChild(fileInput);
-      document.body.appendChild(form);
-      return form;
-    }
 
     function runServerCall(message) {
       const requestId = message.requestId;
@@ -125,18 +83,8 @@
 
       const args = message.args;
       const isUpload = message.method === 'uploadDocumentAttachment';
-      if ((!isUpload && (!Array.isArray(args) || args.length > 12)) ||
-          (isUpload && (!Array.isArray(args) || args.length !== 0))) {
+      if (!Array.isArray(args) || args.length > 12 || (isUpload && args.length !== 1)) {
         sendError(requestId, new Error('Некорректный набор аргументов серверного вызова.'));
-        return;
-      }
-
-      let uploadForm = null;
-      try {
-        if (isUpload) uploadForm = buildUploadForm(message);
-      } catch (error) {
-        if (uploadForm) uploadForm.remove();
-        sendError(requestId, error);
         return;
       }
 
@@ -147,7 +95,6 @@
         if (finished) return;
         finished = true;
         ACTIVE_REQUESTS.delete(requestId);
-        if (uploadForm) uploadForm.remove();
       };
 
       const runner = google.script.run
@@ -161,7 +108,7 @@
         });
 
       try {
-        SERVER_METHODS[message.method](runner, args, uploadForm);
+        SERVER_METHODS[message.method](runner, args);
       } catch (error) {
         cleanup();
         sendError(requestId, error);
