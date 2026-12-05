@@ -211,7 +211,7 @@ test('service worker caches only the exact static shell files', async () => {
   const env = createServiceWorkerEnvironment();
   await env.install();
 
-  assert.deepEqual(env.cachedAssets, [
+  assert.deepEqual(Array.from(env.cachedAssets), [
     './',
     './index.html',
     './client-config.js',
