@@ -339,6 +339,18 @@ function createBootstrapEnvironment() {
   const scripts = [];
   const connectionAttempts = [];
   const storage = new Map();
+  const scheduledTimers = new Map();
+  let nextTimerId = 0;
+
+  function setFakeTimeout(callback, ms) {
+    const timerId = ++nextTimerId;
+    scheduledTimers.set(timerId, { callback, ms });
+    return timerId;
+  }
+
+  function clearFakeTimeout(timerId) {
+    scheduledTimers.delete(timerId);
+  }
 
   class MockElement {
     constructor(tagName = 'div') {
@@ -442,8 +454,8 @@ function createBootstrapEnvironment() {
     },
     DBV5Bridge: bridge,
     matchMedia: () => ({ matches: true, addEventListener() {} }),
-    setTimeout,
-    clearTimeout,
+    setTimeout: setFakeTimeout,
+    clearTimeout: clearFakeTimeout,
     addEventListener(type, callback) {
       const callbacks = eventListeners.get(type) || [];
       callbacks.push(callback);
@@ -487,13 +499,22 @@ function createBootstrapEnvironment() {
     elements,
     scripts,
     connectionAttempts,
+    timerDelays() {
+      return [...scheduledTimers.values()].map(timer => timer.ms).sort((a, b) => a - b);
+    },
+    runTimer(ms) {
+      const entry = [...scheduledTimers.entries()].find(([, timer]) => timer.ms === ms);
+      if (!entry) throw new Error('Не найден таймер переподключения ' + ms + ' мс');
+      scheduledTimers.delete(entry[0]);
+      entry[1].callback();
+    },
     fire(type) {
       for (const callback of eventListeners.get(type) || []) callback({ type });
     }
   };
 }
 
-test('bootstrap loads the local application before the server connection is ready and exposes retry', async () => {
+test('bootstrap retries forever with a short message and increasing capped intervals', async () => {
   const env = createBootstrapEnvironment();
 
   await delay(20);
@@ -503,26 +524,51 @@ test('bootstrap loads the local application before the server connection is read
   env.connectionAttempts[0].reject(new Error('offline'));
   await delay(10);
 
-  const retryButton = env.elements.get('staticShellConnectionRetry');
-  assert.ok(retryButton, 'connection error should offer a retry action');
+  assert.equal(
+    env.elements.get('staticShellConnectionErrorText')?.textContent,
+    'Нет связи. Повторяем подключение…'
+  );
+  assert.equal(env.elements.has('staticShellConnectionRetry'), false);
+  assert.deepEqual(env.timerDelays(), [2000]);
 
-  retryButton.click();
+  env.runTimer(2000);
   await delay(10);
-  assert.equal(env.connectionAttempts.length, 2, 'retry should start a new bridge connection');
+  assert.equal(env.connectionAttempts.length, 2);
 
-  env.connectionAttempts[1].resolve();
+  env.connectionAttempts[1].reject(new Error('still offline'));
+  await delay(10);
+  assert.deepEqual(env.timerDelays(), [4000]);
+
+  env.runTimer(4000);
+  await delay(10);
+  assert.equal(env.connectionAttempts.length, 3);
+
+  env.connectionAttempts[2].reject(new Error('still offline'));
+  await delay(10);
+  assert.deepEqual(env.timerDelays(), [8000]);
+
+  env.runTimer(8000);
+  await delay(10);
+  assert.equal(env.connectionAttempts.length, 4);
+
+  env.connectionAttempts[3].resolve();
   await delay(10);
   assert.equal(env.elements.has('staticShellConnectionError'), false);
+  assert.deepEqual(env.timerDelays(), []);
 });
 
-test('bootstrap retries a disconnected bridge when the browser comes back online', async () => {
+test('bootstrap retries immediately when the browser comes back online', async () => {
   const env = createBootstrapEnvironment();
 
   await delay(20);
   env.connectionAttempts[0].reject(new Error('offline'));
   await delay(10);
-  env.fire('online');
-  await delay(300);
+  assert.deepEqual(env.timerDelays(), [2000]);
 
-  assert.equal(env.connectionAttempts.length, 2, 'online event should start a new connection attempt');
+  env.fire('online');
+  assert.deepEqual(env.timerDelays(), [0]);
+  env.runTimer(0);
+  await delay(10);
+
+  assert.equal(env.connectionAttempts.length, 2, 'online event should start a new connection attempt immediately');
 });
