@@ -141,6 +141,106 @@ function delay(ms = 0) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function createServiceWorkerEnvironment() {
+  const listeners = new Map();
+  const cachedAssets = [];
+  const fetchedUrls = [];
+  const cache = {
+    addAll(urls) {
+      cachedAssets.push(...urls);
+      return Promise.resolve();
+    },
+    put() {
+      return Promise.resolve();
+    }
+  };
+  const self = {
+    location: { origin: 'https://vld02.github.io' },
+    registration: { scope: 'https://vld02.github.io/-v5/static-shell/' },
+    clients: { claim: () => Promise.resolve() },
+    skipWaiting: () => Promise.resolve(),
+    addEventListener(type, callback) {
+      listeners.set(type, callback);
+    }
+  };
+  const context = {
+    self,
+    URL,
+    Set,
+    Promise,
+    caches: {
+      open: () => Promise.resolve(cache),
+      match: () => Promise.resolve(null),
+      keys: () => Promise.resolve([]),
+      delete: () => Promise.resolve(true)
+    },
+    fetch: async request => {
+      fetchedUrls.push(typeof request === 'string' ? request : request.url);
+      return { ok: true, clone() { return this; } };
+    }
+  };
+
+  vm.runInNewContext(read('static-shell/sw.js'), context, {
+    filename: 'static-shell/sw.js'
+  });
+
+  return {
+    cachedAssets,
+    fetchedUrls,
+    async install() {
+      const waits = [];
+      listeners.get('install')({ waitUntil: promise => waits.push(promise) });
+      await Promise.all(waits);
+    },
+    async fetchRequest(url, mode = 'cors') {
+      const waits = [];
+      let responsePromise = null;
+      listeners.get('fetch')({
+        request: { method: 'GET', url, mode },
+        waitUntil: promise => waits.push(promise),
+        respondWith: promise => { responsePromise = promise; }
+      });
+      await Promise.all(waits);
+      if (responsePromise) await responsePromise;
+      return Boolean(responsePromise);
+    }
+  };
+}
+
+test('service worker caches only the exact static shell files', async () => {
+  const env = createServiceWorkerEnvironment();
+  await env.install();
+
+  assert.deepEqual(env.cachedAssets, [
+    './',
+    './index.html',
+    './client-config.js',
+    './bootstrap.js',
+    './bridge-client.js',
+    './app.js',
+    './sw.js'
+  ]);
+
+  const shellAssetHandled = await env.fetchRequest(
+    'https://vld02.github.io/-v5/static-shell/app.js'
+  );
+  const unknownSameOriginHandled = await env.fetchRequest(
+    'https://vld02.github.io/-v5/static-shell/user-data.json'
+  );
+  const queryUrlHandled = await env.fetchRequest(
+    'https://vld02.github.io/-v5/static-shell/app.js?user=example'
+  );
+  const appsScriptHandled = await env.fetchRequest(
+    'https://script.google.com/macros/s/test/exec?view=publicConfig'
+  );
+
+  assert.equal(shellAssetHandled, true);
+  assert.equal(unknownSameOriginHandled, false);
+  assert.equal(queryUrlHandled, false);
+  assert.equal(appsScriptHandled, false);
+  assert.equal(env.fetchedUrls.includes('https://script.google.com/macros/s/test/exec?view=publicConfig'), false);
+});
+
 test('bridge queues a server call until iframe handshake and routes its response', async () => {
   const env = createBridgeEnvironment();
   const source = env.createSource();
