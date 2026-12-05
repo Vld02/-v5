@@ -234,6 +234,12 @@
     connection = null;
     window.removeEventListener('message', current.onMessage);
     window.clearTimeout(current.handshakeTimer);
+    if (!current.ready && typeof current.rejectReady === 'function') {
+      current.rejectReady(createError(
+        'Failed to fetch: ' + (message || 'соединение с iframe завершено') + '.',
+        'NetworkError'
+      ));
+    }
     failAllPending(message || 'соединение с iframe завершено');
     if (current.frame && current.frame.isConnected) current.frame.remove();
   }
@@ -288,9 +294,11 @@
       window.addEventListener('message', state.onMessage);
       state.handshakeTimer = window.setTimeout(() => {
         if (connection !== state || state.ready) return;
-        disconnect('Apps Script не установил связь с родительской страницей за отведённое время');
+        connection = null;
+        window.removeEventListener('message', state.onMessage);
+        if (state.frame && state.frame.isConnected) state.frame.remove();
         state.rejectReady(createError(
-          'Не удалось установить iframe bridge. Проверьте, что в тестовом Apps Script добавлен LocalShellBridge.html и опубликована новая версия.',
+          'Не удалось установить iframe bridge за 20 секунд. Проверьте, что в тестовом Apps Script добавлен LocalShellBridge.html и опубликована новая версия.',
           'TimeoutError'
         ));
       }, 20000);
