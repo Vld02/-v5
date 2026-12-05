@@ -947,14 +947,19 @@ function getAthleteDirectoryForClient_() {
  * @param {string} adminFio Подтверждённое ФИО администратора.
  * @returns {string}
  */
-function createAthleteDirectoryAccessToken_(adminFio) {
-  const normalizedAdminFio = String(adminFio || '').trim();
-  if (!canLoadAthleteDirectory_(normalizedAdminFio)) return '';
+function createAthleteDirectoryAccessToken_(adminIdentity) {
+  const authIdentity = {
+    fio: String(adminIdentity && adminIdentity.fio || '').trim(),
+    birthDate: formatAuthPasswordValue_(adminIdentity && adminIdentity.birthDate).trim(),
+    snils: normalizeSnils(adminIdentity && adminIdentity.snils)
+  };
+  if (!authIdentity.fio || !authIdentity.birthDate ||
+      !canLoadAthleteDirectory_(authIdentity.fio)) return '';
 
   const token = Utilities.getUuid();
   const cacheKey = 'document-athlete-directory-access:' + token;
   CacheService.getScriptCache().put(cacheKey, JSON.stringify({
-    adminFio: normalizedAdminFio
+    authIdentity
   }), 600);
   return token;
 }
@@ -1025,14 +1030,21 @@ function getAdminAccessTokenExpiry_() {
  * @param {string} adminFio ФИО администратора из серверного списка.
  * @returns {{token:string,expiresAt:number}|null}
  */
-function createAdminAccessToken_(adminFio) {
-  const normalizedAdminFio = String(adminFio || '').trim();
-  if (!canLoadAthleteDirectory_(normalizedAdminFio)) return null;
+function createAdminAccessToken_(adminIdentity) {
+  const authIdentity = {
+    fio: String(adminIdentity && adminIdentity.fio || '').trim(),
+    birthDate: formatAuthPasswordValue_(adminIdentity && adminIdentity.birthDate).trim(),
+    snils: normalizeSnils(adminIdentity && adminIdentity.snils)
+  };
+  if (!authIdentity.fio || !authIdentity.birthDate ||
+      !canLoadAthleteDirectory_(authIdentity.fio)) return null;
 
   const expiresAt = getAdminAccessTokenExpiry_();
   const payload = Utilities.base64EncodeWebSafe(JSON.stringify({
-    version: 1,
-    adminFio: normalizedAdminFio,
+    version: 2,
+    adminFio: authIdentity.fio,
+    birthDate: authIdentity.birthDate,
+    snils: authIdentity.snils,
     expiresAt,
     nonce: Utilities.getUuid()
   }), Utilities.Charset.UTF_8);
@@ -1048,7 +1060,7 @@ function createAdminAccessToken_(adminFio) {
  * @param {string} token Пропуск из локального хранилища браузера.
  * @returns {{adminFio:string,expiresAt:number}|null}
  */
-function verifyAdminAccessToken_(token) {
+function verifyAdminAccessToken_(token, authenticatedIdentity) {
   try {
     const parts = String(token || '').trim().split('.');
     if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
@@ -1063,10 +1075,24 @@ function verifyAdminAccessToken_(token) {
     ).getDataAsString('UTF-8');
     const payload = JSON.parse(payloadText);
     const adminFio = String(payload && payload.adminFio || '').trim();
+    const adminBirthDate = formatAuthPasswordValue_(payload && payload.birthDate).trim();
+    const adminSnils = normalizeSnils(payload && payload.snils);
     const expiresAt = Number(payload && payload.expiresAt);
 
-    if (payload.version !== 1 ||
+    const identityFio = String(authenticatedIdentity && authenticatedIdentity.fio || '').trim();
+    const identityBirthDate = formatAuthPasswordValue_(
+      authenticatedIdentity && authenticatedIdentity.birthDate
+    ).trim();
+    const identitySnils = normalizeSnils(authenticatedIdentity && authenticatedIdentity.snils);
+
+    if (payload.version !== 2 ||
         !adminFio ||
+        !adminBirthDate ||
+        !identityFio ||
+        !identityBirthDate ||
+        normalizeLogin(adminFio) !== normalizeLogin(identityFio) ||
+        adminBirthDate !== identityBirthDate ||
+        adminSnils !== identitySnils ||
         !Number.isFinite(expiresAt) ||
         expiresAt <= Date.now() ||
         !canLoadAthleteDirectory_(adminFio)) {
@@ -1117,15 +1143,22 @@ function loadAthleteDirectoryForClient(accessToken) {
     return { error: 'Не удалось проверить доступ к справочнику спортсменов.' };
   }
 
-  const adminFio = String(ticket && ticket.adminFio || '').trim();
-  if (!canLoadAthleteDirectory_(adminFio)) {
+  const ticketIdentity = ticket && ticket.authIdentity;
+  const authIdentity = ticketIdentity && {
+    fio: String(ticketIdentity.fio || '').trim(),
+    birthDate: formatAuthPasswordValue_(ticketIdentity.birthDate).trim(),
+    snils: normalizeSnils(ticketIdentity.snils)
+  };
+  const adminFio = authIdentity && authIdentity.fio || '';
+  if (!authIdentity || !authIdentity.birthDate ||
+      !canLoadAthleteDirectory_(adminFio)) {
     return { error: 'Нет разрешения на получение полного справочника спортсменов.' };
   }
 
   const startedAt = Date.now();
   try {
     const athleteDirectory = getAthleteDirectoryForClient_();
-    const adminAccess = createAdminAccessToken_(adminFio);
+    const adminAccess = createAdminAccessToken_(authIdentity);
     if (!adminAccess) throw new Error('Не удалось выдать административный доступ.');
     logStage('Фоновая загрузка полного справочника спортсменов', startedAt);
     return {
@@ -1288,7 +1321,7 @@ function prepareRowForClient(row, header, backgrounds, allowedCols, sourceRowInd
   if (options.includeAthleteDirectory === true && canLoadAthleteDirectory_(authIdentity.fio)) {
     const directoryTicketStartedAt = Date.now();
     try {
-      response.athleteDirectoryToken = createAthleteDirectoryAccessToken_(authIdentity.fio);
+      response.athleteDirectoryToken = createAthleteDirectoryAccessToken_(authIdentity);
       if (!response.athleteDirectoryToken) response.athleteDirectoryLoadFailed = true;
     } catch (error) {
       // Неудача выдачи пропуска не должна отменять успешный вход.
@@ -1580,7 +1613,13 @@ function findAuthenticatedResultRowForAccess_(login, password, snils) {
     const group = groupCol >= 0
       ? formatCellValue(sheet.getRange(i + 2, groupCol + 1).getValue()).trim()
       : '';
-    return { fio, group };
+    return {
+      fio,
+      birthDate: rowPassword,
+      snils: rowSnils,
+      group,
+      rowIndex: i + 2
+    };
   }
 
   return null;
@@ -1601,7 +1640,7 @@ function findNames(inputs, login, password, snils, adminAccessToken = '') {
     throw new Error('Для подбора ФИО необходимо повторно подтвердить вход.');
   }
 
-  const hasAdminAccess = Boolean(verifyAdminAccessToken_(adminAccessToken));
+  const hasAdminAccess = Boolean(verifyAdminAccessToken_(adminAccessToken, authenticatedRow));
   if (!canFillTraining_(authenticatedRow.fio, authenticatedRow.group) && !hasAdminAccess) {
     throw new Error('Нет права на подбор ФИО для заполнения посещаемости.');
   }
@@ -2002,16 +2041,17 @@ function isValidRuDate_(value) {
   return day <= daysInMonth;
 }
 
-function canEditDocumentField_(fieldConfig, adminAccessToken = '') {
+function canEditDocumentField_(fieldConfig, adminAccessToken = '', authenticatedIdentity = null) {
   if (!fieldConfig) return false;
   if (fieldConfig.editable === true) return true;
-  return fieldConfig.editable === 'admin' && Boolean(verifyAdminAccessToken_(adminAccessToken));
+  return fieldConfig.editable === 'admin' &&
+    Boolean(verifyAdminAccessToken_(adminAccessToken, authenticatedIdentity));
 }
 
-function validateEditableFieldValue_(columnName, value, adminAccessToken = '') {
+function validateEditableFieldValue_(columnName, value, adminAccessToken = '', authenticatedIdentity = null) {
   const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig) throw new Error('Поле не настроено для редактирования.');
-  if (!canEditDocumentField_(fieldConfig, adminAccessToken)) throw new Error('Изменение этого поля запрещено.');
+  if (!canEditDocumentField_(fieldConfig, adminAccessToken, authenticatedIdentity)) throw new Error('Изменение этого поля запрещено.');
 
   const rule = EDIT_CONFIG.rules[fieldConfig.rule];
   if (!rule) throw new Error('Для поля не найдено правило проверки.');
@@ -2102,7 +2142,6 @@ function runFieldOnSaveAction_(fieldConfig, sheet, header, rowIndex, historyTime
  * @returns {{ok:boolean}}
  */
 function updateResultCell(login, password, snils, columnName, value, adminAccessToken = '') {
-  const validation = validateEditableFieldValue_(columnName, value, adminAccessToken);
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
 
@@ -2127,19 +2166,29 @@ function updateResultCell(login, password, snils, columnName, value, adminAccess
     const rowPassword = formatAuthPasswordValue_(passwords[i][0]).trim();
     if (rowLogin !== normalizedLogin || rowPassword !== String(password || '').trim()) continue;
 
-    const rowSnils = normalizeSnils(snilsValues[i][0]);
+    const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
     if (rowSnils && (!normalizedSnils || rowSnils !== normalizedSnils)) continue;
 
-    const rowIndex = i + 2;
+    const authenticatedIdentity = {
+      fio: formatCellValue(logins[i][0]).trim(),
+      birthDate: rowPassword,
+      snils: rowSnils
+    };
+    const validation = validateEditableFieldValue_(
+      columnName, value, adminAccessToken, authenticatedIdentity
+    );
 
+    const rowIndex = i + 2;
     const cell = sheet.getRange(rowIndex, targetCol + 1);
     const oldValue = formatCellValue(cell.getValue()).trim();
     const identityChanged = Boolean(validation.fieldConfig.isIdentityField && oldValue !== validation.value);
     const historyTimestamp = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, `${CONFIG.DATE_FORMAT} HH:mm:ss`);
     const changed = setValueWithSiteEditNote_(cell, validation.value, historyTimestamp, {
-  isDate: validation.rule.special === 'date'
-});
-    const onSaveChanged = changed ? runFieldOnSaveAction_(validation.fieldConfig, sheet, header, rowIndex, historyTimestamp) : false;
+      isDate: validation.rule.special === 'date'
+    });
+    const onSaveChanged = changed
+      ? runFieldOnSaveAction_(validation.fieldConfig, sheet, header, rowIndex, historyTimestamp)
+      : false;
 
     const response = { ok: true, identityChanged: changed && identityChanged, changed, onSaveChanged };
     if (identityChanged && changed) {
@@ -2838,15 +2887,12 @@ function uploadDocumentAttachmentInternal_(formData) {
   const payload = formData || {};
   const columnName = String(payload.columnName || '');
   const fieldConfig = getDocumentFieldConfig_(columnName);
-  if (!fieldConfig || fieldConfig.rule !== 'FILE' || !canEditDocumentField_(fieldConfig, payload.adminAccessToken)) {
+  if (!fieldConfig || fieldConfig.rule !== 'FILE') {
     throw new Error('Для этого поля прикрепление файла не настроено.');
   }
 
   const file = payload.attachmentFile;
   if (!file || typeof file.getBytes !== 'function') throw new Error('Выберите файл для загрузки.');
-  const fileBytes = file.getBytes();
-  if (!fileBytes.length) throw new Error('Выберите файл для загрузки.');
-  Logger.log(`[ATTACHMENT][UPLOAD] Размер файла: ${fileBytes.length} байт`);
 
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
@@ -2868,7 +2914,22 @@ function uploadDocumentAttachmentInternal_(formData) {
 
   const rowIndex = authenticatedRow.rowIndex;
   const row = authenticatedRow.row;
-    const targetCell = sheet.getRange(rowIndex, targetCol + 1);
+  const authCols = getAuthColumnIndexes(header);
+  const snilsCol = getSnilsColumnIndex(header);
+  const authenticatedIdentity = {
+    fio: formatCellValue(row[authCols.loginCol]).trim(),
+    birthDate: formatAuthPasswordValue_(row[authCols.passCol]).trim(),
+    snils: snilsCol >= 0 ? normalizeSnils(row[snilsCol]) : ''
+  };
+  if (!canEditDocumentField_(fieldConfig, payload.adminAccessToken, authenticatedIdentity)) {
+    throw new Error('Для этого поля прикрепление файла не настроено.');
+  }
+
+  const fileBytes = file.getBytes();
+  if (!fileBytes.length) throw new Error('Выберите файл для загрузки.');
+  Logger.log(`[ATTACHMENT][UPLOAD] Размер файла: ${fileBytes.length} байт`);
+
+  const targetCell = sheet.getRange(rowIndex, targetCol + 1);
     const previousStorageValue = getAttachmentStorageValueFromCell_(targetCell);
     const folderName = renderAttachmentTemplate_(DOCUMENTS_CONFIG.userFolder, header, row);
     const fileTemplate = fieldConfig.file;
@@ -3067,14 +3128,15 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
  */
 
 function getFieldSuggestions(login, password, snils, columnName, adminAccessToken = '') {
-  if (!findAuthenticatedResultRowForAccess_(login, password, snils)) {
+  const authenticatedRow = findAuthenticatedResultRowForAccess_(login, password, snils);
+  if (!authenticatedRow) {
     throw new Error('Для загрузки подсказок необходимо выполнить вход.');
   }
 
   const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'SUGGEST_TEXT') return [];
-  if (fieldConfig.editable === 'admin' && !verifyAdminAccessToken_(adminAccessToken)) {
-    throw new Error('Нет административного права для получения подсказок этого поля.');
+  if (!canEditDocumentField_(fieldConfig, adminAccessToken, authenticatedRow)) {
+    throw new Error('Нет права для получения подсказок этого поля.');
   }
 
   const suggestions = fieldConfig.suggestions;
