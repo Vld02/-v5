@@ -10,9 +10,8 @@
   (function () {
     'use strict';
 
-    // Apps Script HtmlService запускает этот файл во вложенной sandbox-iframe.
-    // Поэтому window.parent может быть оболочкой Google, а не GitHub Pages.
-    // Общаемся напрямую с верхним окном эксперимента.
+    // HTML Service запускает этот файл во вложенной sandbox-iframe.
+    // Сообщаем напрямую верхнему окну GitHub Pages, не используя window.parent.
     const ALLOWED_PARENT_ORIGIN = 'https://vld02.github.io';
     const CHANNEL = 'DBV5_LOCAL_SHELL_BRIDGE';
 
@@ -23,26 +22,58 @@
       );
     }
 
+    function sendError(requestId, error) {
+      send({
+        type: 'error',
+        requestId: requestId,
+        error: error && error.message ? error.message : String(error)
+      });
+    }
+
+    function runServerCall(message) {
+      const requestId = message.requestId;
+      if (typeof requestId !== 'string' || requestId.length > 100) return;
+
+      const runner = google.script.run
+        .withSuccessHandler(function (result) {
+          send({ type: 'result', requestId: requestId, result: result });
+        })
+        .withFailureHandler(function (error) {
+          sendError(requestId, error);
+        });
+
+      const payload = message.payload || {};
+
+      try {
+        switch (message.method) {
+          case 'ping':
+            runner.localShellBridgePing();
+            break;
+          case 'echo':
+            runner.localShellBridgeEcho(payload.value);
+            break;
+          case 'delayedEcho':
+            runner.localShellBridgeDelayedEcho(payload.value, payload.delayMs);
+            break;
+          case 'fail':
+            runner.localShellBridgeFail();
+            break;
+          default:
+            sendError(requestId, new Error('Неизвестный тестовый метод.'));
+        }
+      } catch (error) {
+        sendError(requestId, error);
+      }
+    }
+
     window.addEventListener('message', function (event) {
       if (event.source !== window.top) return;
       if (event.origin !== ALLOWED_PARENT_ORIGIN) return;
 
       const message = event.data;
-      if (!message || message.channel !== CHANNEL || message.type !== 'ping') return;
-      if (typeof message.requestId !== 'string' || message.requestId.length > 100) return;
+      if (!message || message.channel !== CHANNEL || message.type !== 'call') return;
 
-      google.script.run
-        .withSuccessHandler(function (result) {
-          send({ type: 'result', requestId: message.requestId, result: result });
-        })
-        .withFailureHandler(function (error) {
-          send({
-            type: 'error',
-            requestId: message.requestId,
-            error: error && error.message ? error.message : String(error)
-          });
-        })
-        .localShellBridgePing();
+      runServerCall(message);
     });
 
     send({ type: 'ready' });
