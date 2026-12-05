@@ -34,11 +34,14 @@
       const requestId = message.requestId;
       if (typeof requestId !== 'string' || requestId.length > 100) return;
 
+      let cleanup = function () {};
       const runner = google.script.run
         .withSuccessHandler(function (result) {
+          cleanup();
           send({ type: 'result', requestId: requestId, result: result });
         })
         .withFailureHandler(function (error) {
+          cleanup();
           sendError(requestId, error);
         });
 
@@ -55,6 +58,42 @@
           case 'delayedEcho':
             runner.localShellBridgeDelayedEcho(payload.value, payload.delayMs, payload.requestTag);
             break;
+          case 'inspectForm': {
+            const file = message.file;
+            if (!file || typeof file.size !== 'number' || typeof file.name !== 'string') {
+              throw new Error('В iframe не получен объект File.');
+            }
+
+            // Создаём форму внутри самого Apps Script iframe.
+            // HTML Service принимает форму как единственный аргумент,
+            // а поле file преобразует на сервере в Blob.
+            const form = document.createElement('form');
+            const fileInput = document.createElement('input');
+            fileInput.type = 'file';
+            fileInput.name = 'attachmentFile';
+
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            fileInput.files = transfer.files;
+            if (!fileInput.files || fileInput.files.length !== 1) {
+              throw new Error('Не удалось поместить File во внутреннюю HTML-форму.');
+            }
+
+            form.appendChild(fileInput);
+            document.body.appendChild(form);
+            cleanup = function () { form.remove(); };
+            runner.localShellBridgeInspectForm(form);
+            break;
+          }
+          case 'inspectBase64':
+            runner.localShellBridgeInspectBase64(
+              payload.fileName,
+              payload.mimeType,
+              payload.base64,
+              payload.size,
+              payload.sha256
+            );
+            break;
           case 'fail':
             runner.localShellBridgeFail();
             break;
@@ -62,6 +101,7 @@
             sendError(requestId, new Error('Неизвестный тестовый метод.'));
         }
       } catch (error) {
+        cleanup();
         sendError(requestId, error);
       }
     }
