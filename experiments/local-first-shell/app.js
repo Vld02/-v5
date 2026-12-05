@@ -253,32 +253,63 @@
       );
     }
 
+    // Одинаковая задержка делает проверку перекрытия серверных исполнений наглядной.
     const jobs = [
-      { name: 'A', value: 'Параллельный запрос A', delayMs: 900 },
-      { name: 'B', value: 'Параллельный запрос B', delayMs: 120 },
-      { name: 'C', value: 'Параллельный запрос C', delayMs: 450 }
+      { name: 'A', value: 'Параллельный запрос A', delayMs: 1400 },
+      { name: 'B', value: 'Параллельный запрос B', delayMs: 1400 },
+      { name: 'C', value: 'Параллельный запрос C', delayMs: 1400 }
     ];
     const completionOrder = [];
 
     const parallelResponses = await Promise.all(jobs.map(async job => {
       const result = await callBridge('delayedEcho', {
         value: job.value,
-        delayMs: job.delayMs
+        delayMs: job.delayMs,
+        requestTag: job.name
       });
 
-      if (!result || !result.ok || result.receivedValue !== job.value) {
-        throw new Error('Ответ параллельного запроса ' + job.name + ' не совпал с отправленным.');
+      if (!result || !result.ok ||
+          result.receivedValue !== job.value ||
+          result.requestTag !== job.name ||
+          result.requestedDelayMs !== job.delayMs ||
+          !Number.isFinite(result.startedAtMs) ||
+          !Number.isFinite(result.finishedAtMs) ||
+          result.finishedAtMs < result.startedAtMs) {
+        throw new Error('Ответ параллельного запроса ' + job.name + ' не совпал с отправленным или не содержит корректные метки времени.');
       }
 
       completionOrder.push(job.name);
       return result;
     }));
 
+    const timeline = [];
+    parallelResponses.forEach(result => {
+      timeline.push({ time: result.startedAtMs, change: 1 });
+      timeline.push({ time: result.finishedAtMs, change: -1 });
+    });
+    timeline.sort((left, right) => left.time - right.time || left.change - right.change);
+
+    let activeExecutions = 0;
+    let maxConcurrentExecutions = 0;
+    timeline.forEach(event => {
+      activeExecutions += event.change;
+      maxConcurrentExecutions = Math.max(maxConcurrentExecutions, activeExecutions);
+    });
+
+    const durations = parallelResponses
+      .map(result => result.executionMs)
+      .sort((left, right) => left - right);
+
+    const concurrencyMessage =
+      'Получены 3 ответа; все сопоставлены правильно. Максимум одновременно выполнялось на сервере: ' +
+      maxConcurrentExecutions + ' из 3. Длительность: ' +
+      parallelResponses.map(result => result.requestTag + ' — ' + result.executionMs + ' мс').join('; ') +
+      '. Порядок прихода ответов: ' + completionOrder.join(' → ') + '.';
+
     setResult(
       parallelResult,
-      'Получены все 3 ответа. Порядок прихода: ' + completionOrder.join(' → ') +
-      '. Все ответы сопоставлены со своими запросами.',
-      'success'
+      concurrencyMessage,
+      maxConcurrentExecutions === 3 ? 'success' : (maxConcurrentExecutions === 2 ? 'warning' : 'error')
     );
 
     try {
