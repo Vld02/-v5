@@ -111,6 +111,19 @@ textarea {
 
 .status { margin: 0; font-weight: 700; }
 .results p { margin: 9px 0; overflow-wrap: anywhere; }
+.file-results {
+  min-height: 110px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #d5e0e6;
+  border-radius: 8px;
+  background: #f7fafb;
+  color: #202124;
+  font: 0.88rem/1.5 Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .footer { padding: 14px 2px; color: #68757c; font-size: 0.85rem; }
 .bridge-frame {
   position: absolute;
