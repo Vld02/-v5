@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#179bcf">
+  <title>ДБВv5 — эксперимент локального запуска</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="eyebrow">ДБВv5 · ТЕХНИЧЕСКИЙ ЭКСПЕРИМЕНТ</div>
+      <h1>Проверка локального запуска</h1>
+      <p class="lead">
+        Эта отдельная страница нужна, чтобы проверить: можно ли открыть интерфейс
+        из памяти браузера и начать вводить данные до ответа Apps Script.
+      </p>
+    </header>
+
+    <section class="panel" aria-labelledby="form-title">
+      <h2 id="form-title">Форма появляется независимо от сервера</h2>
+
+      <label for="fio">ФИО для проверки ввода</label>
+      <input id="fio" name="fio" type="text" autocomplete="off"
+             placeholder="Начните вводить ФИО" autofocus>
+
+      <p class="hint">
+        Значение ФИО сохраняется только в локальном хранилище этого браузера.
+        Оно не отправляется при проверке связи с сервером.
+      </p>
+    </section>
+
+    <section class="panel" aria-labelledby="cache-title">
+      <h2 id="cache-title">Состояние локальной оболочки</h2>
+      <p id="cache-status" class="status" role="status">Проверяю Service Worker…</p>
+      <p class="hint">
+        Первое открытие требует интернета. После установки Service Worker
+        страница, оформление и скрипт сохраняются для следующих открытий.
+      </p>
+    </section>
+
+    <section class="panel" aria-labelledby="server-title">
+      <h2 id="server-title">Проверка связи с Apps Script</h2>
+      <label for="app-script-url">URL отдельного тестового развёртывания Apps Script</label>
+      <input id="app-script-url" name="app-script-url" type="url"
+             inputmode="url" autocomplete="off"
+             placeholder="https://script.google.com/macros/s/…/exec">
+
+      <label for="bridge-test-value">Тестовая строка для отправки на сервер</label>
+      <textarea id="bridge-test-value" rows="3" maxlength="1000">Проверка передачи данных из GitHub Pages</textarea>
+      <p class="hint">Эта строка будет отправлена в отдельный тестовый Apps Script и возвращена обратно. Не вводи ФИО или другие персональные данные.</p>
+
+      <button id="test-connection" type="button">Проверить передачу данных</button>
+
+      <div class="results" aria-live="polite">
+        <p><strong>JSONP ping:</strong> <span id="jsonp-result">Не проверено</span></p>
+        <p><strong>Iframe ping:</strong> <span id="bridge-result">Не проверено</span></p>
+        <p><strong>Передача строки:</strong> <span id="echo-result">Не проверено</span></p>
+        <p><strong>Параллельные запросы:</strong> <span id="parallel-result">Не проверено</span></p>
+        <p><strong>Обработка ошибки:</strong> <span id="error-result">Не проверено</span></p>
+      </div>
+      <p class="hint">
+        Проверка использует только отдельное тестовое развёртывание. Она не читает и не изменяет таблицы, файлы или данные спортсменов.
+        Поле ФИО выше не передаётся серверу.
+      </p>
+    </section>
+
+    <section class="panel" aria-labelledby="file-test-title">
+      <h2 id="file-test-title">Проверка передачи файлов</h2>
+      <p class="hint">
+        Будут созданы три искусственных бинарных файла: 16 КБ, 250 КБ и 1 МБ.
+        Каждый файл проверяется двумя способами. Файлы не сохраняются на Google Диск или Яндекс Диск.
+      </p>
+      <button id="test-files" type="button">Проверить передачу файлов</button>
+      <pre id="file-test-results" class="file-results" aria-live="polite">Не проверено</pre>
+      <p class="hint">
+        Сервер возвращает фактический размер и контрольную сумму SHA-256.
+        Успех означает, что содержимое дошло без потерь. Это пока проверка транспорта, а не сохранения в хранилища.
+      </p>
+    </section>
+
+    <section class="panel" aria-labelledby="drive-test-title">
+      <h2 id="drive-test-title">Проверка сохранения в Google Drive</h2>
+      <p class="hint">
+        Будет создана отдельная папка «ДБВv5 — тест передачи файлов» в Google Drive аккаунта,
+        от имени которого выполняется Apps Script. В неё попадут только три заранее заданных
+        искусственных файла размером 16 КБ, 250 КБ и 1 МБ.
+      </p>
+      <button id="test-drive-save" type="button">Проверить сохранение в Google Drive</button>
+      <pre id="drive-test-results" class="file-results" aria-live="polite">Не проверено</pre>
+      <p class="hint">
+        Для каждого файла проверяется состояние до загрузки, сохранение, чтение из Drive с SHA-256,
+        повтор того же uploadRequestId и итоговое количество файлов. Повторный запуск использует те же
+        ключи и не должен создавать новые копии. Рабочие таблицы и файлы спортсменов не используются.
+      </p>
+    </section>
+
+    <footer class="footer">
+      Экспериментальная страница. Она не заменяет действующий сайт и не содержит
+      данных спортсменов.
+    </footer>
+  </main>
+
+  <iframe id="apps-script-bridge" class="bridge-frame"
+          title="Технический канал проверки Apps Script" aria-hidden="true"></iframe>
+</body>
+</html>

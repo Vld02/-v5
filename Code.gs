@@ -96,7 +96,22 @@ function getSheet(name, createIfMissing = false) {
  * ТОЧКА ВХОДА WEB-APP
  *************************************************/
 /** Рендерит интерфейс веб-приложения. */
-function doGet() {
+function doGet(e) {
+  const view = e && e.parameter ? e.parameter.view : '';
+
+  // Изолированный тестовый маршрут для локальной оболочки GitHub Pages.
+  if (view === 'localShellBridge') {
+    return HtmlService
+      .createHtmlOutputFromFile('LocalShellBridge')
+      .setTitle('ДБВv5 — тест связи')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+
+  // Read-only JSONP ping для проверки связи с внешней статической страницей.
+  if (view === 'localShellJsonp') {
+    return createLocalShellJsonpOutput_(e.parameter.callback || '');
+  }
+
   let output = HtmlService
     .createTemplateFromFile('index')
     .evaluate()
@@ -112,6 +127,33 @@ function doGet() {
   }
 
   return output;
+}
+
+/** Минимальный ответ Apps Script для теста связи с GitHub Pages. */
+function localShellBridgePing() {
+  return {
+    ok: true,
+    message: 'Apps Script отвечает',
+    serverTime: new Date().toISOString()
+  };
+}
+
+/**
+ * Возвращает безопасный JSONP-ответ только для тестового ping.
+ * @param {string} callback
+ * @returns {GoogleAppsScript.Content.TextOutput}
+ */
+function createLocalShellJsonpOutput_(callback) {
+  if (!/^window\.__DBV5_LOCAL_SHELL_[A-Za-z0-9_]+$/.test(callback)) {
+    return ContentService
+      .createTextOutput('throw new Error("Invalid JSONP callback");')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  const payload = JSON.stringify(localShellBridgePing());
+  return ContentService
+    .createTextOutput(callback + '(' + payload + ');')
+    .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
 /**
