@@ -170,7 +170,10 @@
       }
 
       try {
-        connection.frame.contentWindow.postMessage(message, connection.origin);
+        connection.source.postMessage(
+          Object.assign({ nonce: connection.nonce }, message),
+          connection.origin
+        );
       } catch (_) {
         settleRequest(
           item.requestId,
@@ -183,14 +186,17 @@
 
   function onBridgeMessage(state, event) {
     if (connection !== state) return;
-    if (event.source !== state.frame.contentWindow) return;
     if (!isAppsScriptOrigin(event.origin)) return;
 
     const message = event.data;
-    if (!message || message.channel !== CHANNEL) return;
+    if (!message || message.channel !== CHANNEL || message.nonce !== state.nonce) return;
 
     if (message.type === 'ready') {
-      if (state.ready) return;
+      if (state.ready || !event.source ||
+          typeof event.source.postMessage !== 'function') return;
+      // HTML Service может отправлять postMessage из вложенного sandbox-окна,
+      // а не из внешнего WindowProxy iframe. Сохраняем точный источник handshake.
+      state.source = event.source;
       state.ready = true;
       state.origin = event.origin;
       window.clearTimeout(state.handshakeTimer);
@@ -199,7 +205,7 @@
       return;
     }
 
-    if (!state.ready || event.origin !== state.origin) return;
+    if (!state.ready || event.source !== state.source || event.origin !== state.origin) return;
     if (typeof message.requestId !== 'string') return;
 
     if (message.type === 'result') {
@@ -276,8 +282,13 @@
         'pointer-events:none'
       ].join(';');
 
+      const nonce = makeRequestId();
+      endpoint.searchParams.set('bridgeNonce', nonce);
+
       const state = {
         frame,
+        nonce,
+        source: null,
         ready: false,
         origin: '',
         handshakeTimer: 0,
