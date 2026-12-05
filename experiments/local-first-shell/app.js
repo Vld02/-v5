@@ -104,6 +104,7 @@
     return new Promise((resolve, reject) => {
       const requestId = 'ping-' + Date.now().toString(36);
       let bridgeOrigin = '';
+      let bridgeWindow = null;
       let finished = false;
       let timer = 0;
 
@@ -111,6 +112,8 @@
         clearTimeout(timer);
         window.removeEventListener('message', onMessage);
         bridgeFrame.removeAttribute('src');
+        bridgeWindow = null;
+        bridgeOrigin = '';
       }
 
       function finish(error, result) {
@@ -122,18 +125,17 @@
       }
 
       function onMessage(event) {
-        if (event.source !== bridgeFrame.contentWindow) return;
-
         const message = event.data;
         if (!message || message.channel !== CHANNEL) return;
 
+        // Сообщение ready может прийти не от внешнего iframe, а от вложенного
+        // sandbox-окна, в котором Google исполняет HTML Service.
         if (message.type === 'ready') {
-          if (!isGoogleAppsScriptOrigin(event.origin)) {
-            finish(new Error('Ответ пришёл не с ожидаемого домена Google.'));
-            return;
-          }
+          if (!isGoogleAppsScriptOrigin(event.origin) || !event.source) return;
+
           bridgeOrigin = event.origin;
-          bridgeFrame.contentWindow.postMessage({
+          bridgeWindow = event.source;
+          bridgeWindow.postMessage({
             channel: CHANNEL,
             type: 'ping',
             requestId: requestId
@@ -141,8 +143,8 @@
           return;
         }
 
-        if (!bridgeOrigin || event.origin !== bridgeOrigin) return;
-        if (message.requestId !== requestId) return;
+        if (!bridgeWindow || event.source !== bridgeWindow) return;
+        if (event.origin !== bridgeOrigin || message.requestId !== requestId) return;
 
         if (message.type === 'result') {
           finish(null, message.result);
@@ -153,7 +155,7 @@
 
       window.addEventListener('message', onMessage);
       timer = window.setTimeout(
-        () => finish(new Error('Iframe не ответил. Возможно, Google запретил встраивание страницы.')),
+        () => finish(new Error('Вложенная страница Apps Script не отправила ответ за 15 секунд.')),
         15000
       );
 
