@@ -25,7 +25,7 @@
   const DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:expiresAt`;
   const DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:version`;
   const DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:adminAccessToken`;
-  const DOCUMENT_ATHLETE_DIRECTORY_VERSION = '2';
+  const DOCUMENT_ATHLETE_DIRECTORY_VERSION = '3';
 
   // Поля формы — только кандидат на вход. Рабочие операции используют
   // исключительно данные отдельной, успешно подтверждённой сессии.
