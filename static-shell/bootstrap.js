@@ -176,78 +176,95 @@
     }
   }
 
-  function installStageOneRunnerStub() {
-    window.google = window.google || {};
-    window.google.script = window.google.script || {};
+  let bridgeClientPromise = null;
+  let applicationScriptPromise = null;
+  let applicationScriptLoaded = false;
+  let connectionAttemptInProgress = false;
 
-    if (window.google.script.run) return;
+  function loadBridgeClient() {
+    if (window.DBV5Bridge) return Promise.resolve();
+    if (bridgeClientPromise) return bridgeClientPromise;
 
-    Object.defineProperty(window.google.script, 'run', {
-      configurable: true,
-      get() {
-        let failureHandler = null;
-        const runner = new Proxy({}, {
-          get(_target, property) {
-            if (property === 'withSuccessHandler') {
-              return callback => {
-                return runner;
-              };
-            }
-            if (property === 'withFailureHandler') {
-              return callback => {
-                failureHandler = typeof callback === 'function' ? callback : null;
-                return runner;
-              };
-            }
-            if (property === 'withUserObject') return () => runner;
-
-            return () => {
-              const error = new Error(
-                'Серверный мост ещё не подключён. Сейчас проверяется только статическая оболочка.'
-              );
-              if (failureHandler) window.setTimeout(() => failureHandler(error), 0);
-            };
-          }
-        });
-        return runner;
-      }
+    bridgeClientPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = './bridge-client.js';
+      script.async = true;
+      script.onload = () => {
+        if (window.DBV5Bridge) resolve();
+        else reject(new Error('Клиентский адаптер iframe bridge не инициализировался.'));
+      };
+      script.onerror = () => {
+        bridgeClientPromise = null;
+        reject(new Error('Не удалось загрузить клиентский адаптер iframe bridge.'));
+      };
+      document.body.appendChild(script);
     });
+
+    return bridgeClientPromise;
   }
 
   function loadApplicationScript() {
-    installStageOneRunnerStub();
-    const script = document.createElement('script');
-    script.src = './app.js';
-    script.async = true;
-    script.onerror = () => {
-      showConnectionPanel('Настройки загружены, но клиентский код не удалось открыть. Обновите страницу.');
-    };
-    document.body.appendChild(script);
+    if (applicationScriptLoaded) return Promise.resolve();
+    if (applicationScriptPromise) return applicationScriptPromise;
+
+    applicationScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = './app.js';
+      script.async = true;
+      script.onload = () => {
+        applicationScriptLoaded = true;
+        resolve();
+      };
+      script.onerror = () => {
+        applicationScriptPromise = null;
+        script.remove();
+        reject(new Error('Настройки и серверный мост подключены, но клиентский код не удалось загрузить.'));
+      };
+      document.body.appendChild(script);
+    });
+
+    return applicationScriptPromise;
   }
 
   async function connectToAppsScript(value) {
+    if (connectionAttemptInProgress) return;
+    connectionAttemptInProgress = true;
+    dom.retry.disabled = true;
+
     let baseUrl;
+    let configLoaded = false;
+
     try {
       baseUrl = normalizeAppsScriptUrl(value);
-    } catch (error) {
-      showConnectionPanel(error.message);
-      return;
-    }
+      safeWrite(STORAGE.appScriptUrl, baseUrl);
+      dom.appScriptUrl.value = baseUrl;
+      showConnectionPanel('Получаю публичные настройки. Поля ввода уже доступны.');
 
-    safeWrite(STORAGE.appScriptUrl, baseUrl);
-    dom.appScriptUrl.value = baseUrl;
-    showConnectionPanel('Получаю публичные настройки. Поле ФИО уже доступно для ввода.');
-
-    try {
       const response = await requestPublicConfig(baseUrl);
       applyPublicConfig(response);
+      configLoaded = true;
+
+      showConnectionPanel('Настройки получены. Устанавливаю постоянное соединение с Apps Script…');
+      await loadBridgeClient();
+      await window.DBV5Bridge.connect(baseUrl);
+      await loadApplicationScript();
+
       dom.panel.hidden = true;
-      loadApplicationScript();
     } catch (error) {
-      showConnectionPanel(
-        (error && error.message ? error.message : String(error)) +
-        ' Ввод в форме сохранён; можно исправить адрес и повторить подключение.'
-      );
+      const message = error && error.message ? error.message : String(error);
+      if (configLoaded) {
+        showConnectionPanel(
+          'Публичные настройки получены, но серверный мост не подключён: ' + message +
+          ' Проверьте обновлённую версию тестового Apps Script и повторите подключение.'
+        );
+      } else {
+        showConnectionPanel(
+          message + ' Ввод в форме сохранён; можно исправить адрес и повторить подключение.'
+        );
+      }
+    } finally {
+      connectionAttemptInProgress = false;
+      dom.retry.disabled = false;
     }
   }
 
