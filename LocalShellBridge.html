@@ -109,6 +109,14 @@
         return;
       }
 
+      // Google Apps Script имеет лимит одновременных вызовов на iframe.
+      // Проверяем его и на серверной стороне: клиентский timeout не означает,
+      // что уже запущенная серверная операция действительно остановилась.
+      if (ACTIVE_REQUESTS.size >= 10) {
+        sendError(requestId, new Error('Превышен лимит одновременных запросов Apps Script. Повторите действие позже.'));
+        return;
+      }
+
       if (typeof message.method !== 'string' ||
           !Object.prototype.hasOwnProperty.call(SERVER_METHODS, message.method)) {
         sendError(requestId, new Error('Серверный метод не разрешён для статической оболочки.'));
