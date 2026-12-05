@@ -852,7 +852,12 @@
         refreshAdminEditableDocumentCells(sessionToken, sessionGeneration);
       })
       .withFailureHandler(fail)
-      .loadAthleteDirectoryForClient(token);
+      .loadAthleteDirectoryForClient(
+        token,
+        identitySnapshot.fio,
+        identitySnapshot.birthDate,
+        identitySnapshot.snils || ''
+      );
   }
 
   // Обновляет только административные ячейки уже показанной карточки.
