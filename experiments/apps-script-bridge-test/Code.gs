@@ -34,7 +34,7 @@ function localShellBridgePing() {
 
 /** Возвращает JSONP-ответ только для тестового ping. */
 function createLocalShellJsonpOutput_(callback) {
-  if (!/^window\\.__DBV5_LOCAL_SHELL_[A-Za-z0-9_]+$/.test(callback)) {
+  if (!/^window\.__DBV5_LOCAL_SHELL_[A-Za-z0-9_]+$/.test(callback)) {
     return ContentService
       .createTextOutput('throw new Error("Invalid JSONP callback");')
       .setMimeType(ContentService.MimeType.JAVASCRIPT);
