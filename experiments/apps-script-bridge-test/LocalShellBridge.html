@@ -85,6 +85,48 @@
             runner.localShellBridgeInspectForm(form);
             break;
           }
+          case 'prepareDriveTest':
+            runner.localShellBridgePrepareDriveTest();
+            break;
+          case 'driveStatus':
+            runner.localShellBridgeGetDriveFileStatus(
+              payload.fileName,
+              payload.requestId
+            );
+            break;
+          case 'saveDriveForm': {
+            const file = payload.file;
+            if (!file || typeof file.size !== 'number' || typeof file.name !== 'string') {
+              throw new Error('В iframe не получен объект File для сохранения.');
+            }
+            if (typeof payload.requestId !== 'string' || !payload.requestId) {
+              throw new Error('Не передан uploadRequestId тестового файла.');
+            }
+
+            const form = document.createElement('form');
+            const requestInput = document.createElement('input');
+            requestInput.type = 'hidden';
+            requestInput.name = 'uploadRequestId';
+            requestInput.value = payload.requestId;
+
+            const fileInput = document.createElement('input');
+            fileInput.type = 'file';
+            fileInput.name = 'attachmentFile';
+
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            fileInput.files = transfer.files;
+            if (!fileInput.files || fileInput.files.length !== 1) {
+              throw new Error('Не удалось поместить File во внутреннюю HTML-форму.');
+            }
+
+            form.appendChild(requestInput);
+            form.appendChild(fileInput);
+            document.body.appendChild(form);
+            cleanup = function () { form.remove(); };
+            runner.localShellBridgeSaveDriveForm(form);
+            break;
+          }
           case 'inspectBase64':
             runner.localShellBridgeInspectBase64(
               payload.fileName,
