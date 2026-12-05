@@ -660,34 +660,26 @@ test('bootstrap retries forever with a short message and increasing capped inter
     'Нет связи. Повторяем подключение…'
   );
   assert.equal(env.elements.has('staticShellConnectionRetry'), false);
-  assert.deepEqual(env.timerDelays(), [2000]);
 
-  env.runTimer(2000);
-  await delay(10);
-  assert.equal(env.connectionAttempts.length, 2);
+  const retryDelays = [2000, 4000, 8000, 16000, 30000, 30000];
+  for (let i = 0; i < retryDelays.length; i += 1) {
+    assert.deepEqual(env.timerDelays(), [retryDelays[i]]);
+    env.runTimer(retryDelays[i]);
+    await delay(10);
+    assert.equal(env.connectionAttempts.length, i + 2);
 
-  env.connectionAttempts[1].reject(new Error('still offline'));
-  await delay(10);
-  assert.deepEqual(env.timerDelays(), [4000]);
+    if (i < retryDelays.length - 1) {
+      env.connectionAttempts[i + 1].reject(new Error('still offline'));
+      await delay(10);
+    } else {
+      env.connectionAttempts[i + 1].resolve();
+      await delay(10);
+    }
+  }
 
-  env.runTimer(4000);
-  await delay(10);
-  assert.equal(env.connectionAttempts.length, 3);
-
-  env.connectionAttempts[2].reject(new Error('still offline'));
-  await delay(10);
-  assert.deepEqual(env.timerDelays(), [8000]);
-
-  env.runTimer(8000);
-  await delay(10);
-  assert.equal(env.connectionAttempts.length, 4);
-
-  env.connectionAttempts[3].resolve();
-  await delay(10);
   assert.equal(env.elements.has('staticShellConnectionError'), false);
   assert.deepEqual(env.timerDelays(), []);
 });
-
 test('bootstrap retries immediately when the browser comes back online', async () => {
   const env = createBootstrapEnvironment();
 
