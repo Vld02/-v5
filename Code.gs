@@ -168,6 +168,13 @@ function doGet(e) {
     return createPublicClientConfigJsonpOutput_(params.callback || '');
   }
 
+  if (params.view === 'localShellBridge') {
+    return HtmlService
+      .createHtmlOutputFromFile('LocalShellBridge')
+      .setTitle('ДБВv5 — серверный мост')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+
   let output = HtmlService
     .createTemplateFromFile('index')
     .evaluate()
