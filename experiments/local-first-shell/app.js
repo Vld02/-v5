@@ -296,10 +296,6 @@
       maxConcurrentExecutions = Math.max(maxConcurrentExecutions, activeExecutions);
     });
 
-    const durations = parallelResponses
-      .map(result => result.executionMs)
-      .sort((left, right) => left - right);
-
     const concurrencyMessage =
       'Получены 3 ответа; все сопоставлены правильно. Максимум одновременно выполнялось на сервере: ' +
       maxConcurrentExecutions + ' из 3. Длительность: ' +
