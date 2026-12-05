@@ -3473,7 +3473,7 @@
       addHiddenField('login', authSnapshot.login);
       addHiddenField('password', authSnapshot.password);
       addHiddenField('snils', authSnapshot.snils);
-      addHiddenField('adminFio', authSnapshot.adminFio || '');
+      addHiddenField('adminAccessToken', authSnapshot.adminAccessToken || '');
       addHiddenField('columnName', columnName);
       addHiddenField('sourceRowIndex', docsRowSnapshot.sourceRowIndex || '');
 
@@ -3506,8 +3506,11 @@
           showToast('Срок административного доступа истёк. Войдите через администратора заново.', 'error');
           return;
         }
-        const adminFioInput = form.querySelector('input[name="adminFio"]');
-        if (adminFioInput) adminFioInput.value = activeAdminFio;
+        const adminAccessToken = activeAdminFio
+          ? String(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY) || '').trim()
+          : '';
+        const adminAccessTokenInput = form.querySelector('input[name="adminAccessToken"]');
+        if (adminAccessTokenInput) adminAccessTokenInput.value = adminAccessToken;
         if (!docsRowSnapshot.attachmentUploads) docsRowSnapshot.attachmentUploads = {};
         docsRowSnapshot.attachmentUploads[colIndex] = true;
         const cell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
@@ -3632,7 +3635,12 @@
               }
               finishStillProcessing();
             })
-            .getAttachmentUploadRequestStatus(uploadRequestId);
+            .getAttachmentUploadRequestStatus(
+              uploadRequestId,
+              authSnapshot.login,
+              authSnapshot.password,
+              authSnapshot.snils
+            );
         };
 
         const startUpload = () => {
