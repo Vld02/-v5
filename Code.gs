@@ -2849,6 +2849,45 @@ function updateAttachmentUploadCopies_(requestId, copies, login, password, snils
  * Выполняет одну операцию загрузки. Повтор с тем же requestId либо вернёт
  * готовый результат первой операции, либо сообщит, что она ещё выполняется.
  */
+/**
+ * Преобразует Base64-вложение статической оболочки в Apps Script Blob.
+ * Старый вызов с уже готовым attachmentFile из HTML-формы остаётся без изменений.
+ * @param {Object} payload
+ * @returns {Object}
+ */
+function materializeAttachmentUploadPayload_(payload) {
+  const source = payload || {};
+  const existingFile = source.attachmentFile;
+  if (existingFile && typeof existingFile.getBytes === 'function') return source;
+  if (typeof source.attachmentFileBase64 !== 'string') return source;
+
+  const base64 = source.attachmentFileBase64.trim();
+  const fileName = String(source.attachmentFileName || '').trim();
+  const mimeType = String(source.attachmentFileMimeType || 'application/octet-stream').trim()
+    || 'application/octet-stream';
+  if (!base64 || !fileName) {
+    throw new Error('Не удалось получить имя или содержимое выбранного файла.');
+  }
+
+  let bytes;
+  try {
+    bytes = Utilities.base64Decode(base64);
+  } catch (error) {
+    throw new Error('Не удалось восстановить содержимое файла: ' +
+      String(error && error.message || error || 'ошибка Base64'));
+  }
+  if (!bytes || !bytes.length) throw new Error('Выбранный файл пуст.');
+
+  const result = Object.assign({}, source, {
+    attachmentFile: Utilities.newBlob(bytes, mimeType, fileName)
+  });
+  // Не держим рядом вторую, Base64-кодированную копию файла при записи в хранилища.
+  delete result.attachmentFileBase64;
+  delete result.attachmentFileName;
+  delete result.attachmentFileMimeType;
+  return result;
+}
+
 function uploadDocumentAttachment(formData) {
   const payload = formData || {};
   if (!findAuthenticatedResultRowForAccess_(payload.login, payload.password, payload.snils)) {
@@ -2857,8 +2896,12 @@ function uploadDocumentAttachment(formData) {
 
   const requestId = String(payload.uploadRequestId || '').trim();
 
-  // Совместимость с вызовами старого интерфейса без идентификатора операции.
-  if (!requestId) return uploadDocumentAttachmentInternal_(payload);
+  // Совместимость со старой страницей: готовый Blob из HTML-формы
+  // продолжает обрабатываться без изменений. Статическая оболочка передаёт
+  // обычный объект с Base64, который преобразуется в Blob только после авторизации.
+  if (!requestId) {
+    return uploadDocumentAttachmentInternal_(materializeAttachmentUploadPayload_(payload));
+  }
 
   const request = beginAttachmentUploadRequest_(requestId, payload.login, payload.password, payload.snils);
   if (request.status === 'complete') return request.result;
@@ -2867,7 +2910,8 @@ function uploadDocumentAttachment(formData) {
 
   const cache = CacheService.getScriptCache();
   try {
-    const result = uploadDocumentAttachmentInternal_(payload);
+    const uploadPayload = materializeAttachmentUploadPayload_(payload);
+    const result = uploadDocumentAttachmentInternal_(uploadPayload);
     try {
       cache.put(request.key, JSON.stringify({ status: 'complete', result }), 21600);
     } catch (cacheError) {
