@@ -193,6 +193,49 @@ test('bridge queues a server call until iframe handshake and routes its response
   assert.equal(result[0].date, '06.12.2026');
 });
 
+test('bridge reconnect signal fires on a missing server response without replaying the operation', async () => {
+  const env = createBridgeEnvironment();
+  const source = env.createSource();
+  let disconnectedEvents = 0;
+  const failures = [];
+
+  env.window.addEventListener('dbv5:bridge-disconnected', () => {
+    disconnectedEvents += 1;
+  });
+
+  const connected = env.window.DBV5Bridge.connect(
+    'https://script.google.com/macros/s/test-deployment/exec'
+  );
+  const nonce = new URL(env.iframe.src).searchParams.get('bridgeNonce');
+
+  env.dispatchMessage({
+    origin: 'https://script.google.com',
+    source,
+    data: {
+      channel: 'DBV5_STATIC_SHELL_BRIDGE',
+      type: 'ready',
+      nonce
+    }
+  });
+  await connected;
+
+  env.window.google.script.run
+    .withFailureHandler(error => failures.push(error))
+    .updateResultCell({ field: 'test', value: 'synthetic' });
+
+  assert.equal(env.postedMessages.length, 1);
+  assert.ok(env.hasTimer(90000), 'the server response timeout should be active');
+
+  env.runTimer(90000);
+  await delay();
+
+  assert.equal(failures.length, 1, 'the ambiguous operation must fail once');
+  assert.match(failures[0].message, /Операции не повторяются автоматически/);
+  assert.equal(env.postedMessages.length, 1, 'the operation must not be replayed');
+  assert.equal(env.window.DBV5Bridge.isConnected(), false);
+  assert.equal(disconnectedEvents, 1, 'bootstrap must receive a reconnect signal');
+});
+
 test('bridge rejects queued operations when the handshake times out', async () => {
   const timers = new Map();
   let nextTimerId = 0;
