@@ -58,28 +58,27 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  // Register background refresh synchronously during fetch event dispatch.
+  const refreshPromise = fetch(request)
+    .then(response => {
+      if (response.ok) {
+        return caches.open(CACHE_NAME)
+          .then(cache => cache.put(request, response.clone()));
+      }
+      return undefined;
+    })
+    .catch(() => undefined);
+
+  event.waitUntil(refreshPromise);
+
   event.respondWith((async () => {
     const cached = await caches.match(request);
-    if (cached) {
-      event.waitUntil(
-        fetch(request)
-          .then(response => {
-            if (response.ok) {
-              return caches.open(CACHE_NAME)
-                .then(cache => cache.put(request, response));
-            }
-            return undefined;
-          })
-          .catch(() => undefined)
-      );
-      return cached;
-    }
+    if (cached) return cached;
 
-    const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(CACHE_NAME);
-      cache.put(request, response.clone());
-    }
-    return response;
+    // First request for a resource: use the already-started network request.
+    return refreshPromise.then(async () => {
+      const updated = await caches.match(request);
+      return updated || fetch(request);
+    });
   })());
 });
