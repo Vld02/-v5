@@ -874,6 +874,144 @@ function createAthleteDirectoryAccessToken_(adminFio) {
 }
 
 /**
+ * Возвращает секрет подписи административных полномочий.
+ * Секрет создаётся один раз и хранится только в ScriptProperties.
+ * @returns {string}
+ */
+function getAdminAccessTokenSecret_() {
+  const properties = PropertiesService.getScriptProperties();
+  const propertyKey = 'DBV5_ADMIN_ACCESS_TOKEN_SECRET_V1';
+  let secret = properties.getProperty(propertyKey);
+  if (secret) return secret;
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    secret = properties.getProperty(propertyKey);
+    if (!secret) {
+      secret = Utilities.getUuid() + Utilities.getUuid();
+      properties.setProperty(propertyKey, secret);
+    }
+    return secret;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Рассчитывает срок административного доступа в календарных месяцах
+ * и часовом поясе приложения.
+ * @returns {number} Время истечения в миллисекундах Unix.
+ */
+function getAdminAccessTokenExpiry_() {
+  const months = Number(GENERAL_CLIENT_CONFIG.storageRetention.documentAthleteDirectoryMonths);
+  if (!Number.isInteger(months) || months < 1) {
+    throw new Error('Некорректный срок хранения справочника спортсменов.');
+  }
+
+  const timeZone = CONFIG.TIMEZONE;
+  const now = new Date();
+  const parts = Utilities.formatDate(now, timeZone, 'yyyy|M|d|H|m|s')
+    .split('|')
+    .map(Number);
+  const offsetText = Utilities.formatDate(now, timeZone, 'Z');
+  const offsetMatch = String(offsetText).match(/^([+-])(\d{2})(\d{2})$/);
+  if (parts.length !== 6 || !offsetMatch || parts.some(value => !Number.isFinite(value))) {
+    throw new Error('Не удалось рассчитать срок административного доступа.');
+  }
+
+  const totalMonths = parts[0] * 12 + (parts[1] - 1) + months;
+  const year = Math.floor(totalMonths / 12);
+  const month = totalMonths % 12;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const day = Math.min(parts[2], lastDay);
+  const localTimeAsUtc = Date.UTC(year, month, day, parts[3], parts[4], parts[5]);
+  const offsetSign = offsetMatch[1] === '-' ? -1 : 1;
+  const offsetMinutes = offsetSign * (Number(offsetMatch[2]) * 60 + Number(offsetMatch[3]));
+
+  return localTimeAsUtc - offsetMinutes * 60 * 1000;
+}
+
+/**
+ * Создаёт подписанный сервером пропуск на административные операции.
+ * Он действует столько же, сколько локальный справочник, и не зависит
+ * от переданного клиентом значения adminFio.
+ * @param {string} adminFio ФИО администратора из серверного списка.
+ * @returns {{token:string,expiresAt:number}|null}
+ */
+function createAdminAccessToken_(adminFio) {
+  const normalizedAdminFio = String(adminFio || '').trim();
+  if (!canLoadAthleteDirectory_(normalizedAdminFio)) return null;
+
+  const expiresAt = getAdminAccessTokenExpiry_();
+  const payload = Utilities.base64EncodeWebSafe(JSON.stringify({
+    version: 1,
+    adminFio: normalizedAdminFio,
+    expiresAt,
+    nonce: Utilities.getUuid()
+  }), Utilities.Charset.UTF_8);
+  const signature = Utilities.base64EncodeWebSafe(
+    Utilities.computeHmacSha256Signature(payload, getAdminAccessTokenSecret_())
+  );
+
+  return { token: payload + '.' + signature, expiresAt };
+}
+
+/**
+ * Проверяет подписанный административный пропуск.
+ * @param {string} token Пропуск из локального хранилища браузера.
+ * @returns {{adminFio:string,expiresAt:number}|null}
+ */
+function verifyAdminAccessToken_(token) {
+  try {
+    const parts = String(token || '').trim().split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+
+    const expectedSignature = Utilities.base64EncodeWebSafe(
+      Utilities.computeHmacSha256Signature(parts[0], getAdminAccessTokenSecret_())
+    );
+    if (!constantTimeStringEquals_(expectedSignature, parts[1])) return null;
+
+    const payloadText = Utilities.newBlob(
+      Utilities.base64DecodeWebSafe(parts[0])
+    ).getDataAsString('UTF-8');
+    const payload = JSON.parse(payloadText);
+    const adminFio = String(payload && payload.adminFio || '').trim();
+    const expiresAt = Number(payload && payload.expiresAt);
+
+    if (payload.version !== 1 ||
+        !adminFio ||
+        !Number.isFinite(expiresAt) ||
+        expiresAt <= Date.now() ||
+        !canLoadAthleteDirectory_(adminFio)) {
+      return null;
+    }
+
+    return { adminFio, expiresAt };
+  } catch (_error) {
+    return null;
+  }
+}
+
+/**
+ * Сравнивает подписи без досрочного выхода по несовпадающему символу.
+ * @param {string} first
+ * @param {string} second
+ * @returns {boolean}
+ */
+function constantTimeStringEquals_(first, second) {
+  const a = String(first || '');
+  const b = String(second || '');
+  if (a.length !== b.length) return false;
+
+  let difference = 0;
+  for (let i = 0; i < a.length; i++) {
+    difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return difference === 0;
+}
+
+/**
  * Отдельно загружает полный список для уже авторизованного администратора.
  * @param {string} accessToken Короткоживущий пропуск, выданный при успешном входе.
  * @returns {{athleteDirectory?: Array, error?: string}}
@@ -901,8 +1039,15 @@ function loadAthleteDirectoryForClient(accessToken) {
   const startedAt = Date.now();
   try {
     const athleteDirectory = getAthleteDirectoryForClient_();
+    const adminAccess = createAdminAccessToken_(adminFio);
+    if (!adminAccess) throw new Error('Не удалось выдать административный доступ.');
     logStage('Фоновая загрузка полного справочника спортсменов', startedAt);
-    return { athleteDirectory, adminFio };
+    return {
+      athleteDirectory,
+      adminFio,
+      adminAccessToken: adminAccess.token,
+      adminAccessExpiresAt: adminAccess.expiresAt
+    };
   } catch (error) {
     Logger.log('Не удалось загрузить полный справочник спортсменов: ' + error.message);
     logStage('Фоновая загрузка полного справочника спортсменов завершилась ошибкой', startedAt);
@@ -1317,9 +1462,67 @@ function verifySnils(login, password, snils, clientInfo = {}, sessionId = '', ad
  * @param {string[]} inputs Введенные сокращенные ФИО.
  * @returns {Array<Object|null>}
  */
-function findNames(inputs) {
+function findAuthenticatedResultRowForAccess_(login, password, snils) {
+  const normalizedLogin = normalizeLogin(login);
+  const normalizedPassword = String(password || '').trim();
+  if (!normalizedLogin || !normalizedPassword) return null;
+
+  const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
+  if (!sheet) return null;
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return null;
+
+  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const authCols = getAuthColumnIndexes(header);
+  const snilsCol = getSnilsColumnIndex(header);
+  const rowCount = lastRow - 1;
+  const { logins, passwords, snilsValues } = loadAuthColumns(sheet, rowCount, authCols, snilsCol);
+  const normalizedSnils = normalizeSnils(snils);
+  const groupCol = header.indexOf(TRAINING_CONFIG.athleteGroupHeader);
+
+  for (let i = 0; i < rowCount; i++) {
+    const rowLogin = normalizeLogin(logins[i][0]);
+    const rowPassword = formatAuthPasswordValue_(passwords[i][0]).trim();
+    if (rowLogin !== normalizedLogin || rowPassword !== normalizedPassword) continue;
+
+    const rowSnils = snilsValues ? normalizeSnils(snilsValues[i][0]) : '';
+    if (rowSnils && (!normalizedSnils || rowSnils !== normalizedSnils)) return null;
+
+    const fio = formatCellValue(logins[i][0]).trim();
+    const group = groupCol >= 0
+      ? formatCellValue(sheet.getRange(i + 2, groupCol + 1).getValue()).trim()
+      : '';
+    return { fio, group };
+  }
+
+  return null;
+}
+
+/**
+ * Подбирает ФИО только после серверной проверки права на заполнение.
+ * @param {string[]} inputs Введённые сокращённые ФИО.
+ * @param {string} login Подтверждаемое ФИО пользователя.
+ * @param {string} password Дата рождения.
+ * @param {string} snils СНИЛС, если он указан в карточке.
+ * @param {string} adminAccessToken Подписанный сервером административный пропуск.
+ * @returns {Array<Object|null>}
+ */
+function findNames(inputs, login, password, snils, adminAccessToken = '') {
+  const authenticatedRow = findAuthenticatedResultRowForAccess_(login, password, snils);
+  if (!authenticatedRow) {
+    throw new Error('Для подбора ФИО необходимо повторно подтвердить вход.');
+  }
+
+  const hasAdminAccess = Boolean(verifyAdminAccessToken_(adminAccessToken));
+  if (!canFillTraining_(authenticatedRow.fio, authenticatedRow.group) && !hasAdminAccess) {
+    throw new Error('Нет права на подбор ФИО для заполнения посещаемости.');
+  }
+
+  const values = Array.isArray(inputs) ? inputs : [];
   const fullNames = loadFullNames();
-  return inputs.map(input => processInput(input, fullNames));
+  return values.map(input => processInput(input, fullNames));
 }
 
 /**
@@ -1713,16 +1916,16 @@ function isValidRuDate_(value) {
   return day <= daysInMonth;
 }
 
-function canEditDocumentField_(fieldConfig, adminFio = '') {
+function canEditDocumentField_(fieldConfig, adminAccessToken = '') {
   if (!fieldConfig) return false;
   if (fieldConfig.editable === true) return true;
-  return fieldConfig.editable === 'admin' && Boolean(String(adminFio || '').trim());
+  return fieldConfig.editable === 'admin' && Boolean(verifyAdminAccessToken_(adminAccessToken));
 }
 
-function validateEditableFieldValue_(columnName, value, adminFio = '') {
+function validateEditableFieldValue_(columnName, value, adminAccessToken = '') {
   const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig) throw new Error('Поле не настроено для редактирования.');
-  if (!canEditDocumentField_(fieldConfig, adminFio)) throw new Error('Изменение этого поля запрещено.');
+  if (!canEditDocumentField_(fieldConfig, adminAccessToken)) throw new Error('Изменение этого поля запрещено.');
 
   const rule = EDIT_CONFIG.rules[fieldConfig.rule];
   if (!rule) throw new Error('Для поля не найдено правило проверки.');
@@ -1809,11 +2012,11 @@ function runFieldOnSaveAction_(fieldConfig, sheet, header, rowIndex, historyTime
  * @param {string} snils
  * @param {string} columnName
  * @param {string} value
- * @param {string} [adminFio] Локальная пометка администратора выбранной записи.
+ * @param {string} [adminAccessToken] Подписанный сервером административный пропуск.
  * @returns {{ok:boolean}}
  */
-function updateResultCell(login, password, snils, columnName, value, adminFio = '') {
-  const validation = validateEditableFieldValue_(columnName, value, adminFio);
+function updateResultCell(login, password, snils, columnName, value, adminAccessToken = '') {
+  const validation = validateEditableFieldValue_(columnName, value, adminAccessToken);
   const sheet = getSheet(CONFIG.RESULT_SHEET_NAME);
   if (!sheet) throw new Error('Лист с результатами не найден.');
 
@@ -1839,7 +2042,7 @@ function updateResultCell(login, password, snils, columnName, value, adminFio = 
     if (rowLogin !== normalizedLogin || rowPassword !== String(password || '').trim()) continue;
 
     const rowSnils = normalizeSnils(snilsValues[i][0]);
-    if (rowSnils && normalizedSnils && rowSnils !== normalizedSnils) continue;
+    if (rowSnils && (!normalizedSnils || rowSnils !== normalizedSnils)) continue;
 
     const rowIndex = i + 2;
 
@@ -2753,7 +2956,11 @@ function getDocumentAttachmentContent(login, password, snils, columnName) {
  * @returns {string[]}
  */
 
-function getFieldSuggestions(columnName) {
+function getFieldSuggestions(login, password, snils, columnName) {
+  if (!findAuthenticatedResultRowForAccess_(login, password, snils)) {
+    throw new Error('Для загрузки подсказок необходимо выполнить вход.');
+  }
+
   const fieldConfig = getDocumentFieldConfig_(columnName);
   if (!fieldConfig || fieldConfig.rule !== 'SUGGEST_TEXT') return [];
 
