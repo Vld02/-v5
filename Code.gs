@@ -169,8 +169,15 @@ function doGet(e) {
   }
 
   if (params.view === 'localShellBridge') {
-    return HtmlService
-      .createHtmlOutputFromFile('LocalShellBridge')
+    const bridgeNonce = String(params.bridgeNonce || '');
+    if (!/^[A-Za-z0-9_-]{20,120}$/.test(bridgeNonce)) {
+      return ContentService.createTextOutput('Некорректный параметр соединения.');
+    }
+
+    const bridgeTemplate = HtmlService.createTemplateFromFile('LocalShellBridge');
+    bridgeTemplate.BRIDGE_NONCE = bridgeNonce;
+    return bridgeTemplate
+      .evaluate()
       .setTitle('ДБВv5 — серверный мост')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
