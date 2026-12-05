@@ -2,7 +2,7 @@
   'use strict';
 
   const STORAGE = {
-    appScriptUrl: 'dbv5LocalShellExperimentScriptUrlV1',
+    appScriptUrl: 'dbv5StaticShellAppsScriptUrlV1',
     savedLogin: 'savedLogin',
     savedDate: 'savedDate',
     savedSnils: 'savedSnils'
