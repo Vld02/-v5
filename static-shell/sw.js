@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dbv5-static-shell-v9';
+const CACHE_NAME = 'dbv5-static-shell-v10';
 const SHELL_URLS = [
   './',
   './index.html',
@@ -50,7 +50,6 @@ self.addEventListener('fetch', event => {
   // Навигацию к оболочке обрабатываем до проверки обычных asset-путей:
   // браузер может открыть GitHub Pages URL как со завершающим "/", так и без него.
   if (request.mode === 'navigate' &&
-      !url.search &&
       SHELL_NAVIGATION_PATHS.has(url.pathname)) {
     event.respondWith(
       caches.match(SHELL_INDEX_URL).then(cached => cached || fetch(request))
