@@ -257,6 +257,10 @@ test('service worker caches only the exact static shell files', async () => {
     'https://vld02.github.io/-v5/static-shell/?source=shortcut',
     'navigate'
   );
+  const nestedNavigationHandled = await env.fetchRequest(
+    'https://vld02.github.io/-v5/static-shell/unknown-route',
+    'navigate'
+  );
   const shellAssetHandled = await env.fetchRequest(
     'https://vld02.github.io/-v5/static-shell/app.js'
   );
@@ -277,6 +281,7 @@ test('service worker caches only the exact static shell files', async () => {
     'navigation must read the precached index.html regardless of the address format'
   );
   assert.equal(queryNavigationHandled, true, 'query navigation must still load the cached shell without caching the query URL');
+  assert.equal(nestedNavigationHandled, true, 'navigation inside the shell scope must use the cached index');
   assert.equal(shellAssetHandled, true);
   assert.equal(unknownSameOriginHandled, false);
   assert.equal(queryUrlHandled, false);
