@@ -14,11 +14,6 @@ const SHELL_PATHS = new Set(
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const SHELL_INDEX_URL = new URL('./index.html', self.registration.scope).href;
 const SHELL_INDEX_PATH = new URL(SHELL_INDEX_URL).pathname;
-const SHELL_NAVIGATION_PATHS = new Set([
-  SCOPE_PATH,
-  SCOPE_PATH.endsWith('/') ? SCOPE_PATH.slice(0, -1) : SCOPE_PATH,
-  SHELL_INDEX_PATH
-]);
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -50,7 +45,7 @@ self.addEventListener('fetch', event => {
   // Навигацию к оболочке обрабатываем до проверки обычных asset-путей:
   // браузер может открыть GitHub Pages URL как со завершающим "/", так и без него.
   if (request.mode === 'navigate' &&
-      SHELL_NAVIGATION_PATHS.has(url.pathname)) {
+      url.pathname.startsWith(scopeUrl.pathname)) {
     event.respondWith(
       caches.match(SHELL_INDEX_URL).then(cached => cached || fetch(request))
     );
