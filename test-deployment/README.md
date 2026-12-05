@@ -76,8 +76,8 @@ https://vld02.github.io/-v5/static-shell/
 
 Перед следующей функциональной проверкой:
 
-1. Открой файл [Code.gs из актуальной feature-ветки](https://github.com/Vld02/-v5/blob/feature/local-first-shell-integration/Code.gs).
-2. Полностью замени содержимое Code.gs в **отдельном тестовом проекте Apps Script** и сохрани изменения. Остальные файлы тестового проекта для этого исправления менять не требуется.
+1. Открой актуальные файлы [Code.gs](https://github.com/Vld02/-v5/blob/feature/local-first-shell-integration/Code.gs) и [LocalShellBridge.html](https://github.com/Vld02/-v5/blob/feature/local-first-shell-integration/LocalShellBridge.html) из feature-ветки.
+2. Полностью замени содержимое **обоих** файлов в отдельном тестовом проекте Apps Script и сохрани изменения. В редакторе Apps Script HTML-файл называется `LocalShellBridge` (без расширения). Остальные серверные файлы для этого обновления менять не требуется.
 3. Открой **Deploy → Manage deployments**, нажми редактирование текущего Web App, выбери **New version** и опубликуй её. При обновлении существующего развёртывания URL /exec обычно остаётся прежним; повторно подключать оболочку не нужно. Если создано новое развёртывание, используй его новый URL.
 4. Открой или обнови [статическую оболочку](https://vld02.github.io/-v5/static-shell/). Новый Service Worker использует кэш v5 и автоматически заменит старые клиентские файлы.
 
