@@ -59,7 +59,7 @@ function getClientConfigScript() {
     .replace(/</g, '\\u003c')
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
-  return \`window.CLIENT_CONFIG = \${safeJson};\`;
+  return `window.CLIENT_CONFIG = ${safeJson};`;
 }
 
 /**
@@ -94,7 +94,7 @@ function createPublicClientConfigJsonpOutput_(callback) {
     .replace(/\u2029/g, '\\u2029');
 
   return ContentService
-    .createTextOutput(\`\${callback}(\${json});\`)
+    .createTextOutput(`${callback}(${json});`)
     .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
