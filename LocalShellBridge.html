@@ -53,7 +53,7 @@
             runner.localShellBridgeEcho(payload.value);
             break;
           case 'delayedEcho':
-            runner.localShellBridgeDelayedEcho(payload.value, payload.delayMs);
+            runner.localShellBridgeDelayedEcho(payload.value, payload.delayMs, payload.requestTag);
             break;
           case 'fail':
             runner.localShellBridgeFail();
