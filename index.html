@@ -958,7 +958,8 @@
   const TRAINING_FILL_ACCESS_STORAGE_KEY = AUTH_STORAGE_KEYS.trainingFillAccess;
   const DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:expiresAt`;
   const DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:version`;
-  const DOCUMENT_ATHLETE_DIRECTORY_VERSION = '1';
+  const DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY = `${AUTH_STORAGE_KEYS.documentAthletes}:adminAccessToken`;
+  const DOCUMENT_ATHLETE_DIRECTORY_VERSION = '2';
 
   // Поля формы — только кандидат на вход. Рабочие операции используют
   // исключительно данные отдельной, успешно подтверждённой сессии.
@@ -966,28 +967,11 @@
   let authRequestSequence = 0;
   let selectedAthleteAdminFio = '';
 
-  function getDocumentAthleteDirectoryExpirationTime(baseDate = new Date()) {
-    const retentionMonths = Number(CLIENT_CONFIG.storageRetention.documentAthleteDirectoryMonths);
-    if (!Number.isInteger(retentionMonths) || retentionMonths < 1) {
-      throw new Error('Некорректный срок хранения локального справочника спортсменов.');
-    }
-    const expirationDate = new Date(baseDate.getTime());
-    const originalDay = expirationDate.getDate();
-    expirationDate.setDate(1);
-    expirationDate.setMonth(expirationDate.getMonth() + retentionMonths);
-    const lastDayOfRetentionMonth = new Date(
-      expirationDate.getFullYear(),
-      expirationDate.getMonth() + 1,
-      0
-    ).getDate();
-    expirationDate.setDate(Math.min(originalDay, lastDayOfRetentionMonth));
-    return expirationDate.getTime();
-  }
-
   function clearExpiredDocumentAthleteDirectory() {
     const raw = localStorage.getItem(AUTH_STORAGE_KEYS.documentAthletes);
     const storedVersion = localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY);
     const expirationValue = localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY);
+    const adminAccessToken = String(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY) || '').trim();
     let records = [];
     try { records = raw ? JSON.parse(raw) : []; } catch (_error) {}
     if (!Array.isArray(records)) records = [];
@@ -1002,8 +986,9 @@
     const isLegacyCache = storedVersion !== DOCUMENT_ATHLETE_DIRECTORY_VERSION && raw !== null;
     const isExpired = hasExpiration &&
       (!Number.isFinite(expirationTime) || expirationTime <= Date.now());
-    // Административные записи без срока действия считаются устаревшими.
-    const isUntrackedAdminDirectory = hasAdminMarkedRecords && !hasExpiration;
+    // Административные записи без срока действия или серверного пропуска
+    // не дают полномочий и считаются устаревшими.
+    const isUntrackedAdminDirectory = hasAdminMarkedRecords && (!hasExpiration || !adminAccessToken);
     if (!isLegacyCache && !isExpired && !isUntrackedAdminDirectory) {
       if (storedVersion !== DOCUMENT_ATHLETE_DIRECTORY_VERSION) {
         try {
@@ -1020,6 +1005,7 @@
     // Реквизиты входа, черновики, посещаемость и остальные ключи не затрагиваются.
     localStorage.removeItem(AUTH_STORAGE_KEYS.documentAthletes);
     localStorage.removeItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY);
+    localStorage.removeItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY);
     try {
       localStorage.setItem(
         DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
@@ -1050,8 +1036,9 @@
   function getActiveDocumentAthleteAdminFio(adminFio = '') {
     clearExpiredDocumentAthleteDirectory();
     const marker = String(adminFio || '').trim();
+    const accessToken = String(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY) || '').trim();
     const expirationTime = Number(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY) || 0);
-    return marker && Number.isFinite(expirationTime) && expirationTime > Date.now()
+    return marker && accessToken && Number.isFinite(expirationTime) && expirationTime > Date.now()
       ? marker
       : '';
   }
@@ -1066,6 +1053,9 @@
       password: identity.birthDate,
       snils: formatSnilsInput(identity.snils || ''),
       adminFio,
+      adminAccessToken: adminFio
+        ? String(localStorage.getItem(DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY) || '').trim()
+        : '',
       sessionToken: currentAuthSession.sessionToken,
       generation: currentAuthSession.generation,
       logSessionId: LOG_SESSION_ID
@@ -1460,20 +1450,34 @@
 
   const fieldSuggestionsRequestCache = new Map();
 
-  function loadFieldSuggestionsOnce(columnName) {
-    const key = String(columnName || '').trim();
-    if (!key) return Promise.resolve([]);
-    if (fieldSuggestionsRequestCache.has(key)) return fieldSuggestionsRequestCache.get(key);
+  function loadFieldSuggestionsOnce(columnName, authSnapshot) {
+    const fieldName = String(columnName || '').trim();
+    if (!fieldName) return Promise.resolve([]);
+    if (!authSnapshot || !authSnapshot.login || !authSnapshot.password) {
+      return Promise.reject(new Error('Для загрузки подсказок необходимо выполнить вход.'));
+    }
+
+    const cacheKey = [
+      authSnapshot.sessionToken,
+      authSnapshot.generation,
+      fieldName
+    ].join(':');
+    if (fieldSuggestionsRequestCache.has(cacheKey)) return fieldSuggestionsRequestCache.get(cacheKey);
 
     const request = new Promise((resolve, reject) => {
       google.script.run
         .withSuccessHandler(options => resolve(Array.isArray(options) ? options : []))
         .withFailureHandler(reject)
-        .getFieldSuggestions(key);
+        .getFieldSuggestions(
+          authSnapshot.login,
+          authSnapshot.password,
+          authSnapshot.snils,
+          fieldName
+        );
     });
-    fieldSuggestionsRequestCache.set(key, request);
+    fieldSuggestionsRequestCache.set(cacheKey, request);
     request.catch(() => {
-      if (fieldSuggestionsRequestCache.get(key) === request) fieldSuggestionsRequestCache.delete(key);
+      if (fieldSuggestionsRequestCache.get(cacheKey) === request) fieldSuggestionsRequestCache.delete(cacheKey);
     });
     return request;
   }
@@ -1660,9 +1664,12 @@
     }
   }
 
-  function replaceDocumentAthleteDirectory(records, adminFio = '') {
+  function replaceDocumentAthleteDirectory(records, adminFio = '', adminAccessToken = '', adminAccessExpiresAt = 0) {
     const normalizedAdminFio = String(adminFio || '').trim();
-    if (!Array.isArray(records) || !normalizedAdminFio) return false;
+    const accessToken = String(adminAccessToken || '').trim();
+    const expiresAt = Number(adminAccessExpiresAt);
+    if (!Array.isArray(records) || !normalizedAdminFio || !accessToken ||
+        !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false;
 
     const uniqueRecords = new Map();
     records.forEach(item => {
@@ -1689,7 +1696,11 @@
       // Срок запускается только после успешного получения полного справочника администратором.
       localStorage.setItem(
         DOCUMENT_ATHLETE_DIRECTORY_EXPIRY_STORAGE_KEY,
-        String(getDocumentAthleteDirectoryExpirationTime())
+        String(expiresAt)
+      );
+      localStorage.setItem(
+        DOCUMENT_ATHLETE_DIRECTORY_ACCESS_TOKEN_STORAGE_KEY,
+        accessToken
       );
       localStorage.setItem(
         DOCUMENT_ATHLETE_DIRECTORY_VERSION_STORAGE_KEY,
@@ -1709,7 +1720,12 @@
       const adminFio = response.authIdentity && response.authIdentity.fio
         ? response.authIdentity.fio
         : '';
-      if (!replaceDocumentAthleteDirectory(response.athleteDirectory, adminFio)) {
+      if (!replaceDocumentAthleteDirectory(
+        response.athleteDirectory,
+        adminFio,
+        response.adminAccessToken,
+        response.adminAccessExpiresAt
+      )) {
         console.warn('Не удалось сохранить локальный справочник администратора и его срок действия.');
       }
       return;
@@ -1750,7 +1766,12 @@
               getLogIdentityKey(identitySnapshot.fio, identitySnapshot.birthDate)) return;
 
         if (!result || !Array.isArray(result.athleteDirectory) ||
-            !replaceDocumentAthleteDirectory(result.athleteDirectory, authorizedAdminFio)) {
+            !replaceDocumentAthleteDirectory(
+              result.athleteDirectory,
+              authorizedAdminFio,
+              result.adminAccessToken,
+              result.adminAccessExpiresAt
+            )) {
           fail();
           return;
         }
@@ -3915,7 +3936,7 @@
       });
       validate();
       if (suggestConfig) {
-        loadFieldSuggestionsOnce(docsRowSnapshot.header[colIndex])
+        loadFieldSuggestionsOnce(docsRowSnapshot.header[colIndex], editAuthSnapshot)
           .then(options => {
             if (!isCurrentAuthSnapshotActive(editAuthSnapshot) || currentDocsRow !== docsRowSnapshot || !input.isConnected) return;
             suggestionOptions = options;
@@ -3986,7 +4007,7 @@
         logUserResultClient(`Ошибка сохранения: ${getLogFieldName(currentDocsRow.header[colIndex])}`, authSnapshot.logSessionId);
         showToast(`Ошибка: ${message}`, 'error');
       })
-      .updateResultCell(authSnapshot.login, authSnapshot.password, authSnapshot.snils, currentDocsRow.header[colIndex], saveValue, authSnapshot.adminFio);
+      .updateResultCell(authSnapshot.login, authSnapshot.password, authSnapshot.snils, currentDocsRow.header[colIndex], saveValue, authSnapshot.adminAccessToken);
   });
 
   document.addEventListener('pointerdown', function(event) {
@@ -5447,6 +5468,13 @@
     if (!changedRows.length) return Promise.resolve();
 
     const inputs = changedRows.map(item => item.input);
+    let authSnapshot;
+    try {
+      authSnapshot = getCurrentAuthCredentials();
+    } catch (_error) {
+      matchInFlight = false;
+      return Promise.resolve();
+    }
 
     matchInFlight = true;
 
@@ -5467,7 +5495,13 @@
           matchInFlight = false;
           resolve();
         })
-        .findNames(inputs);
+        .findNames(
+          inputs,
+          authSnapshot.login,
+          authSnapshot.password,
+          authSnapshot.snils,
+          authSnapshot.adminAccessToken
+        );
     });
   }
 
