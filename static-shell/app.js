@@ -2627,7 +2627,9 @@
           const resultCell = document.querySelector('.item-value[data-col-index="' + colIndex + '"]');
           if (resultCell) renderCellDisplay(resultCell, colIndex, currentDocsRow.serverRow[colIndex] ?? '');
           const copies = Math.max(0, Math.min(2, Number(error && error.attachmentCopies) || 0));
-          const message = 'Не удалось прикрепить файл «' + getUploadFileName() + '». (' + copies + '/2)';
+          const reason = String(error && error.message || '').trim();
+          const message = 'Не удалось прикрепить файл «' + getUploadFileName() + '». (' + copies + '/2)' +
+            (reason ? ' Причина: ' + reason : '');
           logUserResultClient(message, authSnapshot.logSessionId);
           showToast(message, 'error');
         };
