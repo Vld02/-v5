@@ -2594,16 +2594,17 @@ function movePreviousAttachmentToTrash_(value, options = {}) {
  * Создаёт короткий ключ для идемпотентной загрузки вложения.
  * Идентификатор генерируется браузером для одной выбранной операции.
  */
-function getAttachmentUploadRequestCacheKey_(requestId, login, password) {
+function getAttachmentUploadRequestCacheKey_(requestId, login, password, snils) {
   const id = String(requestId || '').trim();
   const normalizedLogin = normalizeLogin(login);
   const normalizedPassword = String(password || '').trim();
+  const normalizedSnils = normalizeSnils(snils);
   if (!/^[a-z0-9_-]{12,100}$/i.test(id) || !normalizedLogin || !normalizedPassword) return '';
 
   const ownerHash = Utilities.base64EncodeWebSafe(
     Utilities.computeDigest(
       Utilities.DigestAlgorithm.SHA_256,
-      normalizedLogin + '\u001f' + normalizedPassword
+      normalizedLogin + '\u001f' + normalizedPassword + '\u001f' + normalizedSnils
     )
   ).replace(/=+$/g, '');
 
@@ -2614,8 +2615,8 @@ function getAttachmentUploadRequestCacheKey_(requestId, login, password) {
  * Резервирует идентификатор загрузки. Повторный запрос с тем же ID
  * не запускает второе сохранение, пока первая операция выполняется.
  */
-function beginAttachmentUploadRequest_(requestId, login, password) {
-  const key = getAttachmentUploadRequestCacheKey_(requestId, login, password);
+function beginAttachmentUploadRequest_(requestId, login, password, snils) {
+  const key = getAttachmentUploadRequestCacheKey_(requestId, login, password, snils);
   if (!key) throw new Error('Не удалось определить идентификатор загрузки.');
 
   const cache = CacheService.getScriptCache();
@@ -2654,7 +2655,7 @@ function getAttachmentUploadRequestStatus(requestId, login, password, snils) {
     throw new Error('Для проверки состояния загрузки необходимо подтвердить вход.');
   }
 
-  const key = getAttachmentUploadRequestCacheKey_(requestId, login, password);
+  const key = getAttachmentUploadRequestCacheKey_(requestId, login, password, snils);
   if (!key) return { status: 'missing' };
 
   const cache = CacheService.getScriptCache();
@@ -2683,8 +2684,8 @@ function getAttachmentUploadRequestStatus(requestId, login, password, snils) {
  * Обновляет число подтверждённых копий во время загрузки.
  * Ошибка кэширования не должна прерывать само сохранение файла.
  */
-function updateAttachmentUploadCopies_(requestId, copies, login, password) {
-  const key = getAttachmentUploadRequestCacheKey_(requestId, login, password);
+function updateAttachmentUploadCopies_(requestId, copies, login, password, snils) {
+  const key = getAttachmentUploadRequestCacheKey_(requestId, login, password, snils);
   if (!key) return;
   try {
     const cache = CacheService.getScriptCache();
@@ -2714,7 +2715,7 @@ function uploadDocumentAttachment(formData) {
   // Совместимость с вызовами старого интерфейса без идентификатора операции.
   if (!requestId) return uploadDocumentAttachmentInternal_(payload);
 
-  const request = beginAttachmentUploadRequest_(requestId, payload.login, payload.password);
+  const request = beginAttachmentUploadRequest_(requestId, payload.login, payload.password, payload.snils);
   if (request.status === 'complete') return request.result;
   if (request.status === 'pending') return { pending: true };
   if (request.status === 'failed') throw new Error(request.message || 'Не удалось сохранить файл.');
@@ -2806,7 +2807,7 @@ function uploadDocumentAttachmentInternal_(formData) {
     file.setName(finalFileName);
     const uploadedGoogleFile = destinationFolder.createFile(file);
     const googleUrl = uploadedGoogleFile.getUrl();
-    updateAttachmentUploadCopies_(payload.uploadRequestId, 1, payload.login, payload.password);
+    updateAttachmentUploadCopies_(payload.uploadRequestId, 1, payload.login, payload.password, payload.snils);
     logAttachmentStage_('UPLOAD', 'Сохранение на Google Диск', googleStartedAt);
 
     let yandexPath = '';
@@ -2816,7 +2817,7 @@ function uploadDocumentAttachmentInternal_(formData) {
       // Если запись нового пути в таблицу не удастся, прежний путь всё равно будет указывать на актуальный файл.
       const yandexStartedAt = Date.now();
       yandexPath = uploadAttachmentToYandexDisk_(file, folderName, finalFileName, fileBytes);
-      if (yandexPath) updateAttachmentUploadCopies_(payload.uploadRequestId, 2, payload.login, payload.password);
+      if (yandexPath) updateAttachmentUploadCopies_(payload.uploadRequestId, 2, payload.login, payload.password, payload.snils);
       logAttachmentStage_('UPLOAD', 'Сохранение на Яндекс Диск', yandexStartedAt);
     } catch (error) {
       yandexBackupError = String(error && error.message || error || 'Неизвестная ошибка Яндекс Диска');
