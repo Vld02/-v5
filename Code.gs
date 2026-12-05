@@ -943,8 +943,8 @@ function getAthleteDirectoryForClient_() {
 
 /**
  * Создаёт короткоживущий пропуск на получение полного справочника.
- * Пропуск выдаётся только после успешной проверки всех требуемых факторов входа.
- * @param {string} adminFio Подтверждённое ФИО администратора.
+ * Пропуск привязан к ФИО, дате рождения и СНИЛС подтверждённой строки.
+ * @param {{fio:string,birthDate:string,snils:string}} adminIdentity
  * @returns {string}
  */
 function createAthleteDirectoryAccessToken_(adminIdentity) {
@@ -1025,9 +1025,8 @@ function getAdminAccessTokenExpiry_() {
 
 /**
  * Создаёт подписанный сервером пропуск на административные операции.
- * Он действует столько же, сколько локальный справочник, и не зависит
- * от переданного клиентом значения adminFio.
- * @param {string} adminFio ФИО администратора из серверного списка.
+ * Полномочия привязаны к подтверждённым ФИО, дате рождения и СНИЛС.
+ * @param {{fio:string,birthDate:string,snils:string}} adminIdentity
  * @returns {{token:string,expiresAt:number}|null}
  */
 function createAdminAccessToken_(adminIdentity) {
@@ -1125,12 +1124,21 @@ function constantTimeStringEquals_(first, second) {
 
 /**
  * Отдельно загружает полный список для уже авторизованного администратора.
+ * Пропуск и текущая сессия должны принадлежать одной подтверждённой записи.
  * @param {string} accessToken Короткоживущий пропуск, выданный при успешном входе.
+ * @param {string} login ФИО из текущей подтверждаемой сессии.
+ * @param {string} password Дата рождения из текущей подтверждаемой сессии.
+ * @param {string} snils СНИЛС из текущей подтверждаемой сессии.
  * @returns {{athleteDirectory?: Array, error?: string}}
  */
-function loadAthleteDirectoryForClient(accessToken) {
+function loadAthleteDirectoryForClient(accessToken, login, password, snils) {
   const token = String(accessToken || '').trim();
   if (!token) return { error: 'Не передан доступ к справочнику спортсменов.' };
+
+  const authenticatedIdentity = findAuthenticatedResultRowForAccess_(login, password, snils);
+  if (!authenticatedIdentity) {
+    return { error: 'Для загрузки справочника необходимо подтвердить вход.' };
+  }
 
   const cacheKey = 'document-athlete-directory-access:' + token;
   const cachedTicket = CacheService.getScriptCache().get(cacheKey);
@@ -1150,8 +1158,11 @@ function loadAthleteDirectoryForClient(accessToken) {
     snils: normalizeSnils(ticketIdentity.snils)
   };
   const adminFio = authIdentity && authIdentity.fio || '';
-  if (!authIdentity || !authIdentity.birthDate ||
-      !canLoadAthleteDirectory_(adminFio)) {
+  const sameIdentity = Boolean(authIdentity && authIdentity.birthDate &&
+    normalizeLogin(authIdentity.fio) === normalizeLogin(authenticatedIdentity.fio) &&
+    authIdentity.birthDate === authenticatedIdentity.birthDate &&
+    authIdentity.snils === authenticatedIdentity.snils);
+  if (!sameIdentity || !canLoadAthleteDirectory_(adminFio)) {
     return { error: 'Нет разрешения на получение полного справочника спортсменов.' };
   }
 
