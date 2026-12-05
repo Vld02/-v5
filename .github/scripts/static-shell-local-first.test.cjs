@@ -12,13 +12,25 @@ const read = relativePath => fs.readFileSync(path.join(ROOT, relativePath), 'utf
 function createBridgeEnvironment() {
   const windowListeners = new Map();
   const postedMessages = [];
+  const timers = new Map();
+  let nextTimerId = 0;
   let iframe = null;
   let id = 0;
 
+  function setFakeTimeout(callback, ms) {
+    const timerId = ++nextTimerId;
+    timers.set(timerId, { callback, ms });
+    return timerId;
+  }
+
+  function clearFakeTimeout(timerId) {
+    timers.delete(timerId);
+  }
+
   const fakeWindow = {
     crypto: { randomUUID: () => 'request-' + (++id) },
-    setTimeout,
-    clearTimeout,
+    setTimeout: setFakeTimeout,
+    clearTimeout: clearFakeTimeout,
     addEventListener(type, callback) {
       const callbacks = windowListeners.get(type) || [];
       callbacks.push(callback);
@@ -28,7 +40,10 @@ function createBridgeEnvironment() {
       const callbacks = windowListeners.get(type) || [];
       windowListeners.set(type, callbacks.filter(item => item !== callback));
     },
-    dispatchEvent() {},
+    dispatchEvent(event) {
+      if (!event || !event.type) return;
+      for (const callback of windowListeners.get(event.type) || []) callback(event);
+    },
     google: {}
   };
 
@@ -92,6 +107,15 @@ function createBridgeEnvironment() {
     postedMessages,
     dispatchMessage(event) {
       for (const callback of windowListeners.get('message') || []) callback(event);
+    },
+    runTimer(ms) {
+      const entry = [...timers.entries()].find(([, timer]) => timer.ms === ms);
+      if (!entry) throw new Error('Не найден таймер ' + ms + ' мс');
+      timers.delete(entry[0]);
+      entry[1].callback();
+    },
+    hasTimer(ms) {
+      return [...timers.values()].some(timer => timer.ms === ms);
     },
     createSource() {
       return {
