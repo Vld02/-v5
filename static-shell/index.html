@@ -793,31 +793,6 @@
   .attachment-confirm-actions button { padding:0.5rem 0.85rem; border:0.05rem solid var(--border); border-radius:var(--radius-sm); background:#fff; color:inherit; font:inherit; cursor:pointer; }
   .attachment-confirm-actions .attachment-confirm-primary { border-color:#137333; background:#137333; color:#fff; }
 
-  .static-shell-connection {
-    width: min(1088px, calc(100vw - 2rem));
-    box-sizing: border-box;
-    margin: 0.75rem auto;
-    padding: 0.85rem 1rem;
-    border: 1px solid #d6e2e8;
-    border-radius: var(--radius-md);
-    background: rgba(255,255,255,.96);
-    color: #202124;
-  }
-  .static-shell-connection[hidden] { display: none; }
-  .static-shell-connection p { margin: 0 0 .55rem; }
-  .static-shell-connection label { display: block; margin: .55rem 0 .25rem; }
-  .static-shell-connection input {
-    width: 100%; min-height: 2.5rem; box-sizing: border-box;
-    padding: .5rem .65rem; border: 1px solid var(--border);
-    border-radius: var(--radius-sm); font: inherit;
-  }
-  .static-shell-connection button {
-    margin-top: .55rem; padding: .55rem .85rem;
-    border: 0; border-radius: var(--radius-sm);
-    background: #137caa; color: #fff; font: inherit; cursor: pointer;
-  }
-  .static-shell-connection-hint { color: #5f6368; font-size: .85rem; }
-
 </style>
 </head>
 <body>
@@ -828,15 +803,6 @@
     <button class="topbar-tab" type="button" data-tab="gear" data-app-section="gear">ДБВv5 Снаряжение</button>
   </nav>
 </header>
-
-<div id="staticShellConnection" class="static-shell-connection" hidden role="status" aria-live="polite">
-  <p id="staticShellConnectionMessage">Загружаются настройки приложения…</p>
-  <label for="staticShellAppScriptUrl">URL тестового развёртывания Apps Script</label>
-  <input id="staticShellAppScriptUrl" type="url" inputmode="url" autocomplete="url"
-         placeholder="https://script.google.com/macros/s/…/exec" />
-  <button id="staticShellRetry" type="button">Подключить настройки</button>
-  <p class="static-shell-connection-hint">Адрес используется только для получения открытых настроек интерфейса. Ввод ФИО и других данных не отправляется этим запросом.</p>
-</div>
 
 <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
