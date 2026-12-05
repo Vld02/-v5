@@ -47,21 +47,31 @@ function localShellBridgeEcho(value) {
  * Возвращает строку после заданной задержки.
  * Используется только для проверки параллельных запросов и сопоставления ответов.
  */
-function localShellBridgeDelayedEcho(value, delayMs) {
+function localShellBridgeDelayedEcho(value, delayMs, requestTag) {
   const text = validateBridgeTestValue_(value);
   const delay = Number(delayMs);
 
   if (!Number.isInteger(delay) || delay < 0 || delay > 3000) {
     throw new Error('Задержка тестового запроса должна быть от 0 до 3000 мс.');
   }
+  if (typeof requestTag !== 'string' || !/^[A-C]$/.test(requestTag)) {
+    throw new Error('Некорректная метка параллельного запроса.');
+  }
 
+  // Метки времени нужны, чтобы увидеть реальное пересечение исполнений на сервере.
+  const startedAtMs = Date.now();
   if (delay > 0) Utilities.sleep(delay);
+  const finishedAtMs = Date.now();
 
   return {
     ok: true,
+    requestTag: requestTag,
     receivedValue: text,
-    delayMs: delay,
-    serverTime: new Date().toISOString()
+    requestedDelayMs: delay,
+    startedAtMs: startedAtMs,
+    finishedAtMs: finishedAtMs,
+    executionMs: finishedAtMs - startedAtMs,
+    serverTime: new Date(finishedAtMs).toISOString()
   };
 }
 
