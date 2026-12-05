@@ -57,6 +57,7 @@ jobs:
           node --check integration-source/static-shell/bootstrap.js
           node --check integration-source/static-shell/bridge-client.js
           node --check integration-source/static-shell/app.js
+          node --check integration-source/static-shell/sw.js
 
       - name: Test local-first startup and bridge recovery
         run: |
