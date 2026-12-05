@@ -303,6 +303,11 @@ function createBootstrapEnvironment() {
       if (this.parentNode) {
         this.parentNode.children = this.parentNode.children.filter(item => item !== this);
       }
+      if (this.id) elements.delete(this.id);
+      for (const child of this.children) {
+        child.isConnected = false;
+        if (child.id) elements.delete(child.id);
+      }
     }
     click() {
       for (const callback of this.listeners.get('click') || []) callback({ target: this });
