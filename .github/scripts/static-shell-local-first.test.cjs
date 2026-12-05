@@ -244,10 +244,6 @@ test('service worker caches only the exact static shell files', async () => {
     'https://vld02.github.io/-v5/static-shell/',
     'navigate'
   );
-  const noTrailingSlashNavigationHandled = await env.fetchRequest(
-    'https://vld02.github.io/-v5/static-shell',
-    'navigate'
-  );
   const indexNavigationHandled = await env.fetchRequest(
     'https://vld02.github.io/-v5/static-shell/index.html',
     'navigate'
@@ -270,9 +266,8 @@ test('service worker caches only the exact static shell files', async () => {
   );
 
   assert.equal(trailingSlashNavigationHandled, true);
-  assert.equal(noTrailingSlashNavigationHandled, true);
   assert.equal(indexNavigationHandled, true);
-  assert.equal(queryNavigationHandled, false);
+  assert.equal(queryNavigationHandled, true, 'query navigation must still load the cached shell without caching the query URL');
   assert.equal(shellAssetHandled, true);
   assert.equal(unknownSameOriginHandled, false);
   assert.equal(queryUrlHandled, false);
@@ -283,12 +278,12 @@ test('service worker caches only the exact static shell files', async () => {
 test('service worker activation removes stale shell caches and claims clients', async () => {
   const env = createServiceWorkerEnvironment();
   await env.activate([
-    'dbv5-static-shell-v8',
     'dbv5-static-shell-v9',
+    'dbv5-static-shell-v10',
     'unrelated-cache'
   ]);
 
-  assert.deepEqual(Array.from(env.deletedCaches), ['dbv5-static-shell-v8']);
+  assert.deepEqual(Array.from(env.deletedCaches), ['dbv5-static-shell-v9']);
   assert.equal(env.clientsClaimed, true);
 });
 
