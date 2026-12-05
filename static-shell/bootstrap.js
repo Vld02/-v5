@@ -204,13 +204,34 @@
     });
   }
 
+  let bridgeClientPromise = null;
+  let applicationScriptPromise = null;
+
   function loadBridgeClient() {
     if (window.DBV5Bridge) return Promise.resolve();
-    return loadScript('./bridge-client.js', 'Не удалось загрузить клиентский адаптер серверного моста.');
+    if (bridgeClientPromise) return bridgeClientPromise;
+
+    bridgeClientPromise = loadScript(
+      './bridge-client.js',
+      'Не удалось загрузить клиентский адаптер серверного моста.'
+    ).catch(error => {
+      bridgeClientPromise = null;
+      throw error;
+    });
+    return bridgeClientPromise;
   }
 
   function loadApplicationScript() {
-    return loadScript('./app.js', 'Не удалось загрузить клиентский код приложения.');
+    if (applicationScriptPromise) return applicationScriptPromise;
+
+    applicationScriptPromise = loadScript(
+      './app.js',
+      'Не удалось загрузить клиентский код приложения.'
+    ).catch(error => {
+      applicationScriptPromise = null;
+      throw error;
+    });
+    return applicationScriptPromise;
   }
 
   function installUnavailableGoogleScriptRun() {
@@ -253,16 +274,44 @@
 
   function showConnectionError(message) {
     if (!dom.toastContainer) return;
-    if (document.getElementById('staticShellConnectionError')) return;
 
-    const toast = document.createElement('div');
-    toast.id = 'staticShellConnectionError';
-    toast.className = 'toast error';
-    toast.setAttribute('role', 'alert');
-    toast.textContent = 'Нет связи с Google Apps Script. Локальные элементы интерфейса доступны, но операции с данными требуют подключения. ' +
-      (message ? String(message) + ' ' : '') +
-      'Обновите страницу, чтобы повторить подключение.';
-    dom.toastContainer.appendChild(toast);
+    let toast = document.getElementById('staticShellConnectionError');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'staticShellConnectionError';
+      toast.className = 'toast error';
+      toast.setAttribute('role', 'alert');
+
+      const text = document.createElement('div');
+      text.id = 'staticShellConnectionErrorText';
+      toast.appendChild(text);
+
+      const retryButton = document.createElement('button');
+      retryButton.id = 'staticShellConnectionRetry';
+      retryButton.className = 'static-shell-retry-button';
+      retryButton.type = 'button';
+      retryButton.textContent = 'Повторить подключение';
+      retryButton.addEventListener('click', async () => {
+        if (bridgeConnectionPromise) return;
+        retryButton.disabled = true;
+        retryButton.textContent = 'Подключение…';
+        const connected = await connectToAppsScript();
+        if (!retryButton.isConnected) return;
+        retryButton.disabled = false;
+        retryButton.textContent = connected
+          ? 'Подключено'
+          : 'Повторить подключение';
+      });
+      toast.appendChild(retryButton);
+      dom.toastContainer.appendChild(toast);
+    }
+
+    const text = document.getElementById('staticShellConnectionErrorText');
+    if (text) {
+      text.textContent = 'Нет связи с Google Apps Script. Локальные элементы интерфейса доступны, но операции с данными требуют подключения. ' +
+        (message ? String(message) : '') +
+        ' Можно повторить подключение кнопкой ниже.';
+    }
   }
 
   function removeConnectionError() {
@@ -274,6 +323,54 @@
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
       navigator.serviceWorker.register('./sw.js').catch(() => undefined);
     }
+  }
+
+  let bridgeConnectionPromise = null;
+
+  async function connectToAppsScript() {
+    if (bridgeConnectionPromise) return bridgeConnectionPromise;
+
+    const attempt = (async () => {
+      try {
+        await loadBridgeClient();
+        if (!window.DBV5Bridge) {
+          throw new Error('Клиентский адаптер серверного моста не инициализировался.');
+        }
+
+        await window.DBV5Bridge.connect(APPS_SCRIPT_URL);
+        removeConnectionError();
+        window.dispatchEvent(new CustomEvent('dbv5:bridge-connected'));
+        return true;
+      } catch (error) {
+        if (!window.DBV5Bridge) installUnavailableGoogleScriptRun();
+        showConnectionError(error && error.message ? error.message : String(error));
+        return false;
+      }
+    })();
+
+    bridgeConnectionPromise = attempt;
+    try {
+      return await attempt;
+    } finally {
+      if (bridgeConnectionPromise === attempt) bridgeConnectionPromise = null;
+    }
+  }
+
+  function registerConnectionRecovery() {
+    window.addEventListener('offline', () => {
+      if (window.DBV5Bridge && window.DBV5Bridge.isConnected()) {
+        window.DBV5Bridge.disconnect('браузер сообщил об отсутствии сети');
+      }
+      showConnectionError('Интернет-соединение отсутствует.');
+    });
+
+    window.addEventListener('online', () => {
+      window.setTimeout(() => {
+        if (!window.DBV5Bridge || !window.DBV5Bridge.isConnected()) {
+          connectToAppsScript();
+        }
+      }, 250);
+    });
   }
 
   async function initialize() {
@@ -290,33 +387,25 @@
 
     // Обновление публичного снимка не блокирует интерфейс и не требуется для офлайн-запуска.
     refreshPublicConfigCache();
+    registerConnectionRecovery();
 
-    let connectionPromise = null;
     try {
+      // Сначала загружаем совместимый google.script.run. Сам iframe handshake
+      // запускается отдельно и не блокирует загрузку основного интерфейса.
       await loadBridgeClient();
-      connectionPromise = window.DBV5Bridge.connect(APPS_SCRIPT_URL);
-      connectionPromise.then(() => {
-        removeConnectionError();
-        window.dispatchEvent(new CustomEvent('dbv5:bridge-connected'));
-      }).catch(error => {
-        showConnectionError(error && error.message ? error.message : String(error));
-      });
+      connectToAppsScript();
     } catch (error) {
       installUnavailableGoogleScriptRun();
       showConnectionError(error && error.message ? error.message : String(error));
     }
 
     try {
-      // Важно: app.js запускается независимо от результата подключения к Google.
-      // Все локальные обработчики регистрируются сразу; обращения к серверу
-      // ставятся в очередь bridge, пока выполняется handshake.
       await loadApplicationScript();
     } catch (error) {
       showConnectionError(error && error.message ? error.message : String(error));
     }
 
     registerServiceWorker();
-    if (connectionPromise) await connectionPromise.catch(() => undefined);
   }
 
   initialize();
