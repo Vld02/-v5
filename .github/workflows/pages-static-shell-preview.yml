@@ -11,6 +11,7 @@ on:
       - 'static-shell/bridge-client.js'
       - 'static-shell/app.js'
       - 'static-shell/sw.js'
+      - '.github/scripts/static-shell-local-first.test.cjs'
       - 'Code.gs'
       - 'Config.gs'
       - 'ConfigDocuments.gs'
@@ -56,6 +57,10 @@ jobs:
           node --check integration-source/static-shell/bootstrap.js
           node --check integration-source/static-shell/bridge-client.js
           node --check integration-source/static-shell/app.js
+
+      - name: Test local-first startup and bridge recovery
+        run: |
+          node --test integration-source/.github/scripts/static-shell-local-first.test.cjs
 
       - name: Prepare preview site
         run: |

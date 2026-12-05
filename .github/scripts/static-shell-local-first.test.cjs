@@ -1,0 +1,456 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const test = require('node:test');
+
+const ROOT = path.resolve(__dirname, '../..');
+const read = relativePath => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
+
+function createBridgeEnvironment() {
+  const windowListeners = new Map();
+  const postedMessages = [];
+  let iframe = null;
+  let id = 0;
+
+  const fakeWindow = {
+    crypto: { randomUUID: () => 'request-' + (++id) },
+    setTimeout,
+    clearTimeout,
+    addEventListener(type, callback) {
+      const callbacks = windowListeners.get(type) || [];
+      callbacks.push(callback);
+      windowListeners.set(type, callbacks);
+    },
+    removeEventListener(type, callback) {
+      const callbacks = windowListeners.get(type) || [];
+      windowListeners.set(type, callbacks.filter(item => item !== callback));
+    },
+    dispatchEvent() {},
+    google: {}
+  };
+
+  const fakeDocument = {
+    createElement(tagName) {
+      return {
+        tagName: String(tagName).toUpperCase(),
+        style: {},
+        listeners: new Map(),
+        isConnected: false,
+        addEventListener(type, callback) {
+          this.listeners.set(type, callback);
+        },
+        setAttribute() {},
+        remove() {
+          this.isConnected = false;
+        }
+      };
+    },
+    body: {
+      appendChild(element) {
+        iframe = element;
+        element.isConnected = true;
+      }
+    }
+  };
+
+  const context = {
+    window: fakeWindow,
+    document: fakeDocument,
+    URL,
+    Map,
+    Set,
+    Promise,
+    Error,
+    Object,
+    Array,
+    String,
+    Math,
+    Date,
+    JSON,
+    Number,
+    Boolean,
+    RegExp,
+    Uint8Array,
+    HTMLFormElement: class HTMLFormElement {},
+    FileReader: class FileReader {},
+    CustomEvent: class CustomEvent { constructor(type) { this.type = type; } },
+    console,
+    setTimeout,
+    clearTimeout
+  };
+
+  vm.runInNewContext(read('static-shell/bridge-client.js'), context, {
+    filename: 'static-shell/bridge-client.js'
+  });
+
+  return {
+    window: fakeWindow,
+    get iframe() { return iframe; },
+    postedMessages,
+    dispatchMessage(event) {
+      for (const callback of windowListeners.get('message') || []) callback(event);
+    },
+    createSource() {
+      return {
+        postMessage(message, origin) {
+          postedMessages.push({ message, origin });
+        }
+      };
+    }
+  };
+}
+
+function createDeferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function delay(ms = 0) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+test('bridge queues a server call until iframe handshake and routes its response', async () => {
+  const env = createBridgeEnvironment();
+  const source = env.createSource();
+  const connected = env.window.DBV5Bridge.connect(
+    'https://script.google.com/macros/s/test-deployment/exec'
+  );
+
+  const resultPromise = new Promise((resolve, reject) => {
+    env.window.google.script.run
+      .withSuccessHandler(resolve)
+      .withFailureHandler(reject)
+      .getTrainingHistory();
+  });
+
+  assert.equal(env.postedMessages.length, 0, 'request must wait for the handshake');
+  const nonce = new URL(env.iframe.src).searchParams.get('bridgeNonce');
+
+  env.dispatchMessage({
+    origin: 'https://script.google.com',
+    source,
+    data: {
+      channel: 'DBV5_STATIC_SHELL_BRIDGE',
+      type: 'ready',
+      nonce
+    }
+  });
+
+  await connected;
+  assert.equal(env.window.DBV5Bridge.isConnected(), true);
+  assert.equal(env.postedMessages.length, 1);
+
+  const sent = env.postedMessages[0];
+  assert.equal(sent.message.method, 'getTrainingHistory');
+  assert.equal(sent.origin, 'https://script.google.com');
+
+  env.dispatchMessage({
+    origin: 'https://script.google.com',
+    source,
+    data: {
+      channel: 'DBV5_STATIC_SHELL_BRIDGE',
+      type: 'result',
+      nonce,
+      requestId: sent.message.requestId,
+      result: [{ date: '06.12.2026' }]
+    }
+  });
+
+  const result = await resultPromise;
+  assert.equal(result.length, 1);
+  assert.equal(result[0].date, '06.12.2026');
+});
+
+test('bridge rejects queued operations when the handshake times out', async () => {
+  const timers = new Map();
+  let nextTimerId = 0;
+  let iframe = null;
+  const listeners = new Map();
+  const failures = [];
+
+  const fakeWindow = {
+    crypto: { randomUUID: () => 'timeout-' + (++nextTimerId) },
+    setTimeout(callback, ms) {
+      const id = ++nextTimerId;
+      timers.set(id, { callback, ms });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    addEventListener(type, callback) {
+      const callbacks = listeners.get(type) || [];
+      callbacks.push(callback);
+      listeners.set(type, callbacks);
+    },
+    removeEventListener(type, callback) {
+      listeners.set(type, (listeners.get(type) || []).filter(item => item !== callback));
+    },
+    dispatchEvent() {},
+    google: {}
+  };
+  const fakeDocument = {
+    createElement() {
+      return {
+        style: {},
+        isConnected: false,
+        addEventListener() {},
+        setAttribute() {},
+        remove() { this.isConnected = false; }
+      };
+    },
+    body: {
+      appendChild(element) {
+        iframe = element;
+        element.isConnected = true;
+      }
+    }
+  };
+
+  vm.runInNewContext(read('static-shell/bridge-client.js'), {
+    window: fakeWindow,
+    document: fakeDocument,
+    URL,
+    Map,
+    Set,
+    Promise,
+    Error,
+    Object,
+    Array,
+    String,
+    Math,
+    Date,
+    JSON,
+    Number,
+    Boolean,
+    RegExp,
+    Uint8Array,
+    HTMLFormElement: class HTMLFormElement {},
+    FileReader: class FileReader {},
+    CustomEvent: class CustomEvent { constructor(type) { this.type = type; } },
+    console
+  }, { filename: 'static-shell/bridge-client.js' });
+
+  const connected = fakeWindow.DBV5Bridge.connect(
+    'https://script.google.com/macros/s/test-deployment/exec'
+  );
+  const connectionOutcome = connected.then(
+    () => null,
+    error => error
+  );
+
+  fakeWindow.google.script.run
+    .withFailureHandler(error => failures.push(error))
+    .getTrainingHistory();
+
+  const handshakeTimer = [...timers.entries()].find(([, timer]) => timer.ms === 20000);
+  assert.ok(handshakeTimer, 'handshake timeout must be registered');
+  timers.delete(handshakeTimer[0]);
+  handshakeTimer[1].callback();
+
+  const connectionError = await connectionOutcome;
+  await delay();
+  assert.ok(connectionError instanceof Error ||
+    (connectionError && connectionError.name === 'TimeoutError'));
+  assert.equal(iframe.isConnected, false);
+  assert.equal(failures.length, 1);
+  assert.match(failures[0].message, /Failed to fetch/);
+  assert.equal(fakeWindow.DBV5Bridge.isConnected(), false);
+});
+
+function createBootstrapEnvironment() {
+  const elements = new Map();
+  const eventListeners = new Map();
+  const scripts = [];
+  const connectionAttempts = [];
+  const storage = new Map();
+
+  class MockElement {
+    constructor(tagName = 'div') {
+      this.tagName = String(tagName).toUpperCase();
+      this.children = [];
+      this.listeners = new Map();
+      this.style = { setProperty() {} };
+      this.classList = { toggle() {}, add() {}, remove() {} };
+      this.dataset = {};
+      this.value = '';
+      this.isConnected = true;
+      this.disabled = false;
+    }
+    appendChild(child) {
+      child.parentNode = this;
+      child.isConnected = true;
+      this.children.push(child);
+      if (child.id) elements.set(child.id, child);
+      return child;
+    }
+    addEventListener(type, callback) {
+      const callbacks = this.listeners.get(type) || [];
+      callbacks.push(callback);
+      this.listeners.set(type, callbacks);
+    }
+    setAttribute() {}
+    remove() {
+      this.isConnected = false;
+      if (this.parentNode) {
+        this.parentNode.children = this.parentNode.children.filter(item => item !== this);
+      }
+    }
+    click() {
+      for (const callback of this.listeners.get('click') || []) callback({ target: this });
+    }
+  }
+
+  for (const id of ['login', 'password', 'snils', 'toastContainer', 'appThemeColor', 'trainingVisibleCountInput']) {
+    elements.set(id, new MockElement(id === 'toastContainer' ? 'div' : 'input'));
+  }
+  const root = new MockElement('html');
+  root.clientWidth = 1200;
+
+  const document = {
+    title: '',
+    documentElement: root,
+    head: new MockElement('head'),
+    body: new MockElement('body'),
+    readyState: 'complete',
+    createElement: tagName => new MockElement(tagName),
+    getElementById: id => elements.get(id) || null,
+    querySelectorAll: () => []
+  };
+
+  document.head.appendChild = element => {
+    element.parentNode = document.head;
+    element.isConnected = true;
+    scripts.push(element.src);
+    setTimeout(() => {
+      if (typeof element.onerror === 'function') element.onerror(new Error('offline'));
+    }, 0);
+  };
+  document.body.appendChild = element => {
+    element.parentNode = document.body;
+    element.isConnected = true;
+    scripts.push(element.src);
+    if (element.src === './app.js') {
+      setTimeout(() => {
+        if (typeof element.onload === 'function') element.onload();
+      }, 0);
+    }
+  };
+
+  const bridge = {
+    connect() {
+      const deferred = createDeferred();
+      connectionAttempts.push(deferred);
+      return deferred.promise;
+    },
+    isConnected: () => false,
+    disconnect() {}
+  };
+
+  const window = {
+    DBV5_STATIC_CONFIG: {
+      version: 1,
+      app: { title: 'ДБВv5', themeColor: '#179bcf', iconUrls: {}, sectionNames: {} },
+      client: {
+        storageKeys: {},
+        timings: {},
+        urls: {},
+        ui: {},
+        responsive: null,
+        documentSections: { groups: {} }
+      }
+    },
+    DBV5Bridge: bridge,
+    matchMedia: () => ({ matches: true, addEventListener() {} }),
+    setTimeout,
+    clearTimeout,
+    addEventListener(type, callback) {
+      const callbacks = eventListeners.get(type) || [];
+      callbacks.push(callback);
+      eventListeners.set(type, callbacks);
+    },
+    dispatchEvent() {}
+  };
+
+  const context = {
+    window,
+    document,
+    navigator: { serviceWorker: { register: () => Promise.resolve() } },
+    location: { protocol: 'https:' },
+    localStorage: {
+      getItem: key => storage.has(key) ? storage.get(key) : null,
+      setItem: (key, value) => storage.set(key, String(value))
+    },
+    URL,
+    Promise,
+    Error,
+    Object,
+    Array,
+    String,
+    Math,
+    Date,
+    JSON,
+    Number,
+    Boolean,
+    RegExp,
+    CustomEvent: class CustomEvent { constructor(type) { this.type = type; } },
+    setTimeout,
+    clearTimeout,
+    console
+  };
+
+  vm.runInNewContext(read('static-shell/bootstrap.js'), context, {
+    filename: 'static-shell/bootstrap.js'
+  });
+
+  return {
+    elements,
+    scripts,
+    connectionAttempts,
+    fire(type) {
+      for (const callback of eventListeners.get(type) || []) callback({ type });
+    }
+  };
+}
+
+test('bootstrap loads the local application before the server connection is ready and exposes retry', async () => {
+  const env = createBootstrapEnvironment();
+
+  await delay(20);
+  assert.ok(env.scripts.includes('./app.js'), 'app.js must load without waiting for the iframe handshake');
+  assert.equal(env.connectionAttempts.length, 1);
+
+  env.connectionAttempts[0].reject(new Error('offline'));
+  await delay(10);
+
+  const retryButton = env.elements.get('staticShellConnectionRetry');
+  assert.ok(retryButton, 'connection error should offer a retry action');
+
+  retryButton.click();
+  await delay(10);
+  assert.equal(env.connectionAttempts.length, 2, 'retry should start a new bridge connection');
+
+  env.connectionAttempts[1].resolve();
+  await delay(10);
+  assert.equal(env.elements.has('staticShellConnectionError'), false);
+});
+
+test('bootstrap retries a disconnected bridge when the browser comes back online', async () => {
+  const env = createBootstrapEnvironment();
+
+  await delay(20);
+  env.connectionAttempts[0].reject(new Error('offline'));
+  await delay(10);
+  env.fire('online');
+  await delay(300);
+
+  assert.equal(env.connectionAttempts.length, 2, 'online event should start a new connection attempt');
+});
