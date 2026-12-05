@@ -2,19 +2,17 @@
   'use strict';
 
   const STORAGE = {
-    appScriptUrl: 'dbv5StaticShellAppsScriptUrlV1',
     savedLogin: 'savedLogin',
     savedDate: 'savedDate',
     savedSnils: 'savedSnils'
   };
+  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyePbAF-70-BUer5OepEgclPHfAS2MCrpgt4o7o0pY8JsM86SYEzI23X0UzH_tTQ8w/exec';
+
   const dom = {
     login: document.getElementById('login'),
     password: document.getElementById('password'),
     snils: document.getElementById('snils'),
-    panel: document.getElementById('staticShellConnection'),
-    message: document.getElementById('staticShellConnectionMessage'),
-    appScriptUrl: document.getElementById('staticShellAppScriptUrl'),
-    retry: document.getElementById('staticShellRetry')
+    toastContainer: document.getElementById('toastContainer')
   };
 
   function safeRead(key) {
@@ -37,28 +35,6 @@
       if (!input.value) input.value = safeRead(key);
       input.addEventListener('input', () => safeWrite(key, input.value));
     }
-  }
-
-  function normalizeAppsScriptUrl(value) {
-    let url;
-    try {
-      url = new URL(String(value || '').trim());
-    } catch (_) {
-      throw new Error('Введите полный URL веб-приложения Apps Script.');
-    }
-
-    if (url.protocol !== 'https:' ||
-        url.hostname !== 'script.google.com' ||
-        !/^\/macros\/s\/[^/]+\/exec\/?$/.test(url.pathname)) {
-      throw new Error('Ожидается HTTPS-ссылка вида https://script.google.com/macros/s/…/exec');
-    }
-
-    return url.origin + url.pathname.replace(/\/$/, '');
-  }
-
-  function showConnectionPanel(message) {
-    dom.message.textContent = message;
-    dom.panel.hidden = false;
   }
 
   function requestPublicConfig(baseUrl) {
@@ -226,62 +202,41 @@
     return applicationScriptPromise;
   }
 
-  async function connectToAppsScript(value) {
+  function showConnectionError(message) {
+    if (!dom.toastContainer) return;
+    const toast = document.createElement('div');
+    toast.className = 'toast error';
+    toast.setAttribute('role', 'alert');
+    toast.textContent = 'Не удалось подключиться к серверу приложения: ' + message +
+      ' Обновите страницу, чтобы повторить подключение.';
+    dom.toastContainer.replaceChildren(toast);
+  }
+
+  async function connectToAppsScript() {
     if (connectionAttemptInProgress) return;
     connectionAttemptInProgress = true;
-    dom.retry.disabled = true;
-
-    let baseUrl;
     let configLoaded = false;
 
     try {
-      baseUrl = normalizeAppsScriptUrl(value);
-      safeWrite(STORAGE.appScriptUrl, baseUrl);
-      dom.appScriptUrl.value = baseUrl;
-      showConnectionPanel('Получаю публичные настройки. Поля ввода уже доступны.');
-
-      const response = await requestPublicConfig(baseUrl);
+      const response = await requestPublicConfig(APPS_SCRIPT_URL);
       applyPublicConfig(response);
       configLoaded = true;
 
-      showConnectionPanel('Настройки получены. Устанавливаю постоянное соединение с Apps Script…');
       await loadBridgeClient();
-      await window.DBV5Bridge.connect(baseUrl);
+      await window.DBV5Bridge.connect(APPS_SCRIPT_URL);
       await loadApplicationScript();
-
-      dom.panel.hidden = true;
     } catch (error) {
       const message = error && error.message ? error.message : String(error);
-      if (configLoaded) {
-        showConnectionPanel(
-          'Публичные настройки получены, но серверный мост не подключён: ' + message +
-          ' Проверьте обновлённую версию тестового Apps Script и повторите подключение.'
-        );
-      } else {
-        showConnectionPanel(
-          message + ' Ввод в форме сохранён; можно исправить адрес и повторить подключение.'
-        );
-      }
+      showConnectionError(configLoaded
+        ? 'Настройки получены, но серверный мост не подключён. ' + message
+        : message);
     } finally {
       connectionAttemptInProgress = false;
-      dom.retry.disabled = false;
     }
   }
 
   restoreAndPersistEarlyInputs();
-
-  const savedScriptUrl = safeRead(STORAGE.appScriptUrl);
-  if (savedScriptUrl) dom.appScriptUrl.value = savedScriptUrl;
-
-  dom.retry.addEventListener('click', () => {
-    connectToAppsScript(dom.appScriptUrl.value);
-  });
-
-  if (savedScriptUrl) {
-    connectToAppsScript(savedScriptUrl);
-  } else {
-    showConnectionPanel('Не найден адрес тестового Apps Script. Введите его ниже, чтобы загрузить публичные настройки.');
-  }
+  connectToAppsScript();
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(() => undefined);
