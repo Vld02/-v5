@@ -14,6 +14,8 @@
   const testButton = document.getElementById('test-connection');
   const fileTestButton = document.getElementById('test-files');
   const fileTestResults = document.getElementById('file-test-results');
+  const driveTestButton = document.getElementById('test-drive-save');
+  const driveTestResults = document.getElementById('drive-test-results');
   const cacheStatus = document.getElementById('cache-status');
   const jsonpResult = document.getElementById('jsonp-result');
   const bridgeResult = document.getElementById('bridge-result');
@@ -338,6 +340,7 @@
 
     testButton.disabled = true;
     fileTestButton.disabled = true;
+    driveTestButton.disabled = true;
     testButton.textContent = 'Проверяю…';
     for (const element of [jsonpResult, bridgeResult, echoResult, parallelResult, errorResult]) {
       setResult(element, 'Проверка…', 'pending');
@@ -371,6 +374,7 @@
       closeBridge();
       testButton.disabled = false;
       fileTestButton.disabled = false;
+      driveTestButton.disabled = false;
       testButton.textContent = 'Проверить передачу данных';
     }
   });
@@ -500,6 +504,7 @@
 
     testButton.disabled = true;
     fileTestButton.disabled = true;
+    driveTestButton.disabled = true;
     fileTestButton.textContent = 'Проверяю файлы…';
     fileTestResults.textContent = 'Подключаюсь к Apps Script…';
 
@@ -511,9 +516,196 @@
     } finally {
       testButton.disabled = false;
       fileTestButton.disabled = false;
+      driveTestButton.disabled = false;
       fileTestButton.textContent = 'Проверить передачу файлов';
     }
   });
+
+
+
+  const DRIVE_TEST_REQUEST_IDS = {
+    '16kb': 'dbv5-drive-test-v1-16kb',
+    '250kb': 'dbv5-drive-test-v1-250kb',
+    '1mb': 'dbv5-drive-test-v1-1mb'
+  };
+
+  function getDriveTestLabel(file) {
+    return file.name.replace('dbv5-transport-test-', '').replace('.bin', '');
+  }
+
+  function assertDriveStatus(status, file, expectedSha256, requestId) {
+    if (!status || status.ok !== true || status.requestId !== requestId) {
+      throw new Error('Статус файла имеет неожиданный формат.');
+    }
+
+    if (status.status === 'not_found' && status.fileCount === 0) return false;
+
+    if (status.status !== 'complete' ||
+        status.fileName !== file.name ||
+        status.size !== file.size ||
+        status.sha256 !== expectedSha256 ||
+        status.readBackSha256 !== expectedSha256 ||
+        status.fileCount !== 1 ||
+        !status.fileId) {
+      throw new Error('Состояние файла в Google Drive не прошло проверку размера, количества или SHA-256.');
+    }
+    return true;
+  }
+
+  function assertDriveSaveResult(result, file, expectedSha256, requestId) {
+    if (!result ||
+        result.ok !== true ||
+        result.requestId !== requestId ||
+        result.fileName !== file.name ||
+        result.size !== file.size ||
+        result.sha256 !== expectedSha256 ||
+        result.readBackSha256 !== expectedSha256 ||
+        result.fileCount !== 1 ||
+        !result.fileId ||
+        !result.fileUrl) {
+      throw new Error('Ответ сохранения не подтвердил точное содержимое файла в Google Drive.');
+    }
+  }
+
+  async function runDriveSaveTests(baseUrl) {
+    const sizes = [16 * 1024, 250 * 1024, 1024 * 1024];
+    let passed = 0;
+    let failed = 0;
+
+    await openBridge(baseUrl);
+    driveTestResults.textContent = 'Подготавливаю отдельную папку Google Drive…';
+
+    try {
+      const prepared = await callBridge('prepareDriveTest', {}, 45000);
+      if (!prepared || prepared.ok !== true || !prepared.folderUrl) {
+        throw new Error('Apps Script не подтвердил подготовку тестовой папки Google Drive.');
+      }
+
+      appendDriveTestLine('Папка: ' + prepared.folderName);
+      appendDriveTestLine('Адрес: ' + prepared.folderUrl);
+      appendDriveTestLine('Сохраняются только три фиксированных синтетических файла.');
+
+      for (const size of sizes) {
+        const file = createSyntheticFile(size);
+        const sha256 = await getFileSha256(file);
+        const label = getDriveTestLabel(file);
+        const requestId = DRIVE_TEST_REQUEST_IDS[label];
+
+        appendDriveTestLine('\n' + label + ' — ' + file.size.toLocaleString('ru-RU') + ' байт');
+
+        try {
+          const before = await callBridge('driveStatus', {
+            fileName: file.name,
+            requestId
+          }, 45000);
+          const alreadyExists = assertDriveStatus(before, file, sha256, requestId);
+
+          appendDriveTestLine(
+            alreadyExists
+              ? '  До отправки: файл уже существует; содержимое проверено.'
+              : '  До отправки: файл отсутствует.'
+          );
+
+          const saved = await callBridge('saveDriveForm', {
+            file,
+            requestId
+          }, 90000);
+          assertDriveSaveResult(saved, file, sha256, requestId);
+
+          if (alreadyExists && (saved.created !== false || saved.duplicate !== true)) {
+            throw new Error('Повторная загрузка существующего файла не распознана как дубликат.');
+          }
+          if (!alreadyExists && (saved.created !== true || saved.duplicate !== false)) {
+            throw new Error('Первое сохранение не вернуло признак создания нового файла.');
+          }
+
+          appendDriveTestLine(
+            saved.created
+              ? '  Сохранение: создан новый файл.'
+              : '  Сохранение: найден ранее сохранённый файл, повторной записи нет.'
+          );
+
+          const after = await callBridge('driveStatus', {
+            fileName: file.name,
+            requestId
+          }, 45000);
+          assertDriveStatus(after, file, sha256, requestId);
+          if (after.fileId !== saved.fileId) {
+            throw new Error('Статус после загрузки вернул другой файл.');
+          }
+          appendDriveTestLine('  Чтение из Drive: OK; размер и SHA-256 совпали.');
+
+          const repeated = await callBridge('saveDriveForm', {
+            file,
+            requestId
+          }, 90000);
+          assertDriveSaveResult(repeated, file, sha256, requestId);
+          if (repeated.created !== false ||
+              repeated.duplicate !== true ||
+              repeated.fileId !== saved.fileId) {
+            throw new Error('Повтор того же uploadRequestId создал новый файл или вернул другой файл.');
+          }
+
+          const finalStatus = await callBridge('driveStatus', {
+            fileName: file.name,
+            requestId
+          }, 45000);
+          assertDriveStatus(finalStatus, file, sha256, requestId);
+          if (finalStatus.fileId !== saved.fileId) {
+            throw new Error('После повтора статус указывает на другой файл.');
+          }
+
+          appendDriveTestLine('  Повтор запроса: OK; тот же fileId, файлов с этим ключом — 1.');
+          passed++;
+        } catch (error) {
+          appendDriveTestLine('  ОШИБКА — ' +
+            (error && error.message ? error.message : String(error)));
+          failed++;
+        }
+      }
+    } finally {
+      closeBridge();
+    }
+
+    appendDriveTestLine('\nИТОГО: успешно ' + passed + ' из 3; ошибок ' + failed + '.');
+    return { passed, failed };
+  }
+
+  function appendDriveTestLine(text) {
+    driveTestResults.textContent += (driveTestResults.textContent ? '\n' : '') + text;
+  }
+
+  driveTestButton.addEventListener('click', async () => {
+    if (testButton.disabled || fileTestButton.disabled || driveTestButton.disabled) return;
+
+    let baseUrl;
+    try {
+      baseUrl = normalizeAppsScriptUrl(appScriptInput.value);
+      safeWrite(STORAGE.scriptUrl, baseUrl);
+    } catch (error) {
+      driveTestResults.textContent = error.message || String(error);
+      return;
+    }
+
+    testButton.disabled = true;
+    fileTestButton.disabled = true;
+    driveTestButton.disabled = true;
+    driveTestButton.textContent = 'Проверяю сохранение…';
+    driveTestResults.textContent = 'Подключаюсь к Apps Script…';
+
+    try {
+      await runDriveSaveTests(baseUrl);
+    } catch (error) {
+      appendDriveTestLine('\nОбщая ошибка проверки: ' +
+        (error && error.message ? error.message : String(error)));
+    } finally {
+      testButton.disabled = false;
+      fileTestButton.disabled = false;
+      driveTestButton.disabled = false;
+      driveTestButton.textContent = 'Проверить сохранение в Google Drive';
+    }
+  });
+
 
   async function registerLocalShell() {
     if (!('serviceWorker' in navigator)) {
