@@ -286,10 +286,10 @@
       setResult(errorResult, 'Сервер не вернул ожидаемую тестовую ошибку.', 'error');
     } catch (error) {
       const message = error && error.message ? error.message : String(error);
-      if (message.includes('ожидаемую тестовую ошибку')) {
-        setResult(errorResult, message, 'error');
+      if (message.includes('Преднамеренная тестовая ошибка Apps Script')) {
+        setResult(errorResult, 'Преднамеренная ошибка получена через failure handler: ' + message, 'success');
       } else {
-        setResult(errorResult, 'Ошибка корректно получена через failure handler: ' + message, 'success');
+        setResult(errorResult, 'Получена другая ошибка вместо ожидаемой: ' + message, 'error');
       }
     }
 
@@ -325,15 +325,18 @@
       await runBridgeTests(baseUrl);
     } catch (error) {
       const message = error && error.message ? error.message : String(error);
-      if (bridgeResult.dataset.state === 'pending') {
-        setResult(bridgeResult, message, 'error');
-      } else if (echoResult.dataset.state === 'pending') {
-        setResult(echoResult, message, 'error');
-      } else if (parallelResult.dataset.state === 'pending') {
-        setResult(parallelResult, message, 'error');
-      } else if (errorResult.dataset.state === 'pending') {
-        setResult(errorResult, message, 'error');
-      }
+      const stages = [bridgeResult, echoResult, parallelResult, errorResult];
+      const firstPending = stages.find(element => element.dataset.state === 'pending');
+      let failedStageReached = false;
+
+      stages.forEach(element => {
+        if (element === firstPending) {
+          setResult(element, message, 'error');
+          failedStageReached = true;
+        } else if (failedStageReached && element.dataset.state === 'pending') {
+          setResult(element, 'Не проверялось: предыдущий этап завершился ошибкой.', 'neutral');
+        }
+      });
     } finally {
       closeBridge();
       testButton.disabled = false;
