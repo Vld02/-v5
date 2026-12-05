@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dbv5-static-shell-v8';
+const CACHE_NAME = 'dbv5-static-shell-v9';
 const SHELL_URLS = [
   './',
   './index.html',
@@ -8,6 +8,9 @@ const SHELL_URLS = [
   './app.js',
   './sw.js'
 ];
+const SHELL_PATHS = new Set(
+  SHELL_URLS.map(path => new URL(path, self.registration.scope).pathname)
+);
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -36,8 +39,12 @@ self.addEventListener('fetch', event => {
 
   // Кэшируем только собственные файлы статической оболочки.
   // Запросы к Apps Script, Google Sheets, Drive и другим доменам не перехватываются.
+  // Не перехватываем внешние запросы, неизвестные пути и URL с query-параметрами.
+  // Кэшируются только перечисленные статические файлы оболочки.
   if (url.origin !== self.location.origin ||
-      !url.pathname.startsWith(scopeUrl.pathname)) {
+      !url.pathname.startsWith(scopeUrl.pathname) ||
+      url.search ||
+      !SHELL_PATHS.has(url.pathname)) {
     return;
   }
 
