@@ -49,11 +49,11 @@
 
     if (url.protocol !== 'https:' ||
         url.hostname !== 'script.google.com' ||
-        !/^\\/macros\\/s\\/[^/]+\\/exec\\/?$/.test(url.pathname)) {
+        !/^\/macros\/s\/[^/]+\/exec\/?$/.test(url.pathname)) {
       throw new Error('Ожидается HTTPS-ссылка вида https://script.google.com/macros/s/…/exec');
     }
 
-    return url.origin + url.pathname.replace(/\\/$/, '');
+    return url.origin + url.pathname.replace(/\/$/, '');
   }
 
   function setResult(element, text, state) {
