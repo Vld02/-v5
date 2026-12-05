@@ -1,27 +1,32 @@
 /**
- * Собирает публичную конфигурацию из Config-файлов для index.html.
- * @returns {string}
+ * Собирает только публичные настройки, необходимые браузерному интерфейсу.
+ * Ссылки на закрытые таблицы/папки и серверные параметры в объект не включаются.
+ * @returns {{version:number, app:Object, client:Object}}
  */
-function getClientConfigScript() {
+function buildPublicClientConfig_() {
   const responsiveConfig = getResponsiveClientConfig_();
   const storageRetention = Object.assign({}, GENERAL_CLIENT_CONFIG.storageRetention);
   if (!Number.isInteger(storageRetention.documentAthleteDirectoryMonths) ||
       storageRetention.documentAthleteDirectoryMonths < 1) {
     throw new Error('Срок хранения справочника спортсменов должен быть целым числом календарных месяцев не меньше 1.');
   }
+
   const clientConfig = {
     storageKeys: Object.assign({}, GENERAL_CLIENT_CONFIG.storageKeys, TechnicalConfig.storageKeys),
     storageRetention,
     timings: Object.assign({}, GENERAL_CLIENT_CONFIG.timings, TRAINING_CONFIG.client.timings, DOCUMENTS_CONFIG.client.timings),
-    urls: Object.assign({}, GENERAL_CLIENT_CONFIG.urls, TRAINING_CONFIG.client.urls, {
-      trainingSheet: TRAINING_CONFIG.spreadsheetUrl
-    }),
+    urls: {
+      ipLookup: GENERAL_CLIENT_CONFIG.urls.ipLookup,
+      attendanceTable: TRAINING_CONFIG.client.urls.attendanceTable,
+      attendanceForm: TRAINING_CONFIG.client.urls.attendanceForm
+    },
     authFields: {
       login: CONFIG.AUTH.loginHeader,
       password: CONFIG.AUTH.passwordHeader,
       snils: CONFIG.AUTH.snilsHeader
     },
     ui: TRAINING_CONFIG.client.ui,
+    noGroupLabel: TRAINING_CONFIG.noGroupLabel,
     validation: {
       enrollmentYearMin: EDIT_CONFIG.rules.YEAR.min,
       enrollmentYearOffset: EDIT_CONFIG.rules.YEAR.maxOffset
@@ -29,7 +34,64 @@ function getClientConfigScript() {
     responsive: responsiveConfig,
     documentSections: DOCUMENTS_CONFIG.client.documentSections
   };
-  return `window.CLIENT_CONFIG = ${JSON.stringify(clientConfig).replace(/</g, '\\u003c')};`;
+
+  return {
+    version: 1,
+    app: {
+      title: APP_CONFIG.APP_TITLE,
+      themeColor: APP_CONFIG.THEME_COLOR,
+      iconUrls: APP_CONFIG.ICON_URLS,
+      sectionNames: APP_CONFIG.SECTION_NAMES
+    },
+    client: clientConfig
+  };
+}
+
+/**
+ * Сохраняет совместимость старой страницы Google Apps Script.
+ * @returns {string}
+ */
+function getClientConfigScript() {
+  const clientConfig = buildPublicClientConfig_().client;
+  const safeJson = JSON.stringify(clientConfig)
+    .replace(/</g, '\\u003c')
+    .replace(/\\u2028/g, '\\\\u2028')
+    .replace(/\\u2029/g, '\\\\u2029');
+  return `window.CLIENT_CONFIG = ${safeJson};`;
+}
+
+/**
+ * Отдаёт публичную конфигурацию статической оболочке через JSONP.
+ * Маршрут не требует авторизации и не возвращает идентификаторы таблиц/папок,
+ * реквизиты пользователей, административные токены или серверные секреты.
+ * @param {string} callback
+ * @returns {GoogleAppsScript.Content.TextOutput}
+ */
+function createPublicClientConfigJsonpOutput_(callback) {
+  if (!/^window\\.__DBV5_PUBLIC_CONFIG_[A-Za-z0-9_]+$/.test(String(callback || ''))) {
+    return ContentService
+      .createTextOutput('/* Invalid public-config callback */')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  let payload;
+  try {
+    payload = { ok: true, config: buildPublicClientConfig_() };
+  } catch (error) {
+    payload = {
+      ok: false,
+      error: 'Не удалось подготовить публичные настройки приложения.'
+    };
+  }
+
+  const json = JSON.stringify(payload)
+    .replace(/</g, '\\u003c')
+    .replace(/\\u2028/g, '\\\\u2028')
+    .replace(/\\u2029/g, '\\\\u2029');
+
+  return ContentService
+    .createTextOutput(`${callback}(${json});`)
+    .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
 /**
@@ -96,7 +158,12 @@ function getSheet(name, createIfMissing = false) {
  * ТОЧКА ВХОДА WEB-APP
  *************************************************/
 /** Рендерит интерфейс веб-приложения. */
-function doGet() {
+function doGet(e) {
+  const params = e && e.parameter ? e.parameter : {};
+  if (params.view === 'publicConfig') {
+    return createPublicClientConfigJsonpOutput_(params.callback || '');
+  }
+
   let output = HtmlService
     .createTemplateFromFile('index')
     .evaluate()
