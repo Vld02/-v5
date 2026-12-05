@@ -59,7 +59,8 @@ label {
   font-weight: 700;
 }
 
-input {
+input,
+textarea {
   display: block;
   width: 100%;
   min-height: 48px;
@@ -71,7 +72,8 @@ input {
   font: inherit;
 }
 
-input:focus {
+input:focus,
+textarea:focus {
   border-color: #1687bb;
   outline: 3px solid rgb(22 135 187 / 15%);
 }
@@ -92,6 +94,19 @@ button {
 button:disabled {
   opacity: 0.55;
   cursor: wait;
+}
+
+textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 12px;
+  border: 1px solid #aebbc3;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  line-height: 1.45;
+  resize: vertical;
 }
 
 .status { margin: 0; font-weight: 700; }
