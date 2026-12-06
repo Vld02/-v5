@@ -1,5 +1,4 @@
-// v12: контрольная версия для проверки установки и очистки предыдущего кэша.
-const CACHE_NAME = 'dbv5-static-shell-v12';
+const CACHE_NAME = 'dbv5-static-shell-v11';
 const SHELL_URLS = [
   './index.html',
   './client-config.js',
