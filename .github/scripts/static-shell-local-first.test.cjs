@@ -146,6 +146,7 @@ function createServiceWorkerEnvironment() {
   const cachedAssets = [];
   const fetchedUrls = [];
   const deletedCaches = [];
+  const openedCacheNames = [];
   const matchedCacheUrls = [];
   let existingCaches = [];
   let clientsClaimed = false;
@@ -178,7 +179,10 @@ function createServiceWorkerEnvironment() {
     Set,
     Promise,
     caches: {
-      open: () => Promise.resolve(cache),
+      open: name => {
+        openedCacheNames.push(name);
+        return Promise.resolve(cache);
+      },
       match: url => {
         matchedCacheUrls.push(typeof url === 'string' ? url : url.url);
         return Promise.resolve({ cached: true });
@@ -203,6 +207,7 @@ function createServiceWorkerEnvironment() {
     cachedAssets,
     fetchedUrls,
     deletedCaches,
+    openedCacheNames,
     matchedCacheUrls,
     get clientsClaimed() { return clientsClaimed; },
     async install() {
@@ -235,6 +240,7 @@ test('service worker caches only the exact static shell files', async () => {
   const env = createServiceWorkerEnvironment();
   await env.install();
 
+  assert.deepEqual(Array.from(env.openedCacheNames), ['dbv5-static-shell-v12']);
   assert.deepEqual(Array.from(env.cachedAssets), [
     './index.html',
     './client-config.js',
@@ -296,7 +302,10 @@ test('service worker activation removes stale shell caches and claims clients', 
     'unrelated-cache'
   ]);
 
-  assert.deepEqual(Array.from(env.deletedCaches), ['dbv5-static-shell-v10']);
+  assert.deepEqual(Array.from(env.deletedCaches), [
+    'dbv5-static-shell-v10',
+    'dbv5-static-shell-v11'
+  ]);
   assert.equal(env.clientsClaimed, true);
 });
 
